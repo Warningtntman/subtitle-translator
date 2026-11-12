@@ -1,0 +1,7 @@
+# Optional GPU acceleration on Windows via DirectML (works on AMD / Intel / NVIDIA GPUs).
+# Install INSTEAD of the CPU onnxruntime - only one onnxruntime package may be installed:
+#   pip uninstall -y onnxruntime
+#   pip install -r requirements-directml.txt
+# then set  ocr: use_directml: true  in config.yaml.
+# Note: RapidOCR's docs warn GPU can be slower than CPU for OCR's variable input sizes - measure it.
+onnxruntime-directml==1.24.4

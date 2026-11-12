@@ -1,0 +1,171 @@
+"""Screen capture with mss: whole monitor, a chosen window, or a dragged region,
+optionally narrowed to the locked subtitle band. All rects are physical pixels,
+(left, top, width, height)."""
+from __future__ import annotations
+
+import logging
+
+import cv2
+import numpy as np
+
+from . import win32
+from .config import CaptureCfg, LockCfg
+
+log = logging.getLogger(__name__)
+
+Rect = tuple[int, int, int, int]
+
+
+# dxcam cameras are process-wide singletons (one per display output). They are never released and
+# their capture region is never changed: in dxcam 0.3.0 both free a DXGI object explicitly and
+# then let comtypes free it a second time, which crashes the process with an access violation.
+# Left alone, comtypes frees them once when the process exits.
+_DX_CAMERAS: dict[int, tuple[object, Rect]] = {}  # output index -> (camera, desktop rect l, t, r, b)
+
+
+class Capturer:
+    """Owns an mss instance (and uses dxcam when ``method`` is "dxcam"). mss handles are
+    thread-bound: create and use in one thread."""
+
+    DX_MAX_ERRORS = 3
+
+    def __init__(self, method: str = "mss") -> None:
+        import mss
+
+        self._sct = mss.MSS()
+        self._hwnd: int | None = None
+        self._hwnd_title: str = ""
+        self.method = method
+        self._dx_disabled = ""  # why dxcam was given up on ("" = still usable)
+        self._dx_errors = 0
+        self.notice = ""  # a message for the user (set once when dxcam can't be used)
+
+    @property
+    def monitors(self) -> list[dict]:
+        return self._sct.monitors
+
+    def monitor_rect(self, index: int) -> Rect:
+        mons = self._sct.monitors
+        m = mons[index] if 0 <= index < len(mons) else mons[1]
+        return m["left"], m["top"], m["width"], m["height"]
+
+    def source_rect(self, cfg: CaptureCfg) -> tuple[Rect | None, str]:
+        """Rect of the configured capture source, plus a short description."""
+        if cfg.source == "window" and cfg.window_title:
+            if self._hwnd is None or self._hwnd_title != cfg.window_title or win32.window_rect(self._hwnd) is None:
+                self._hwnd = win32.find_window(cfg.window_title)
+                self._hwnd_title = cfg.window_title
+            if self._hwnd is not None:
+                r = win32.window_rect(self._hwnd)
+                if r is not None:
+                    return r, f"window '{cfg.window_title}'"
+            return None, f"window '{cfg.window_title}' not found"
+        if cfg.source == "region" and cfg.region and len(cfg.region) == 4:
+            return tuple(int(v) for v in cfg.region), "region"
+        return self.monitor_rect(cfg.monitor), f"monitor {cfg.monitor}"
+
+    def capture_rect(self, cfg: CaptureCfg, lock: LockCfg, locked: bool) -> tuple[Rect | None, Rect | None, str]:
+        """(rect to grab, rect of the unlocked source, description)."""
+        src, desc = self.source_rect(cfg)
+        if src is None:
+            return None, None, desc
+        if locked and lock.locked_rect:
+            l, t, w, h = lock.locked_rect
+            if lock.locked_relative_to_window and cfg.source == "window":
+                l, t = l + src[0], t + src[1]
+            r = clip_rect((l, t, w, h), src if cfg.source == "window" else self._virtual_screen())
+            if r is not None:
+                return r, src, desc + " (locked)"
+        return src, src, desc
+
+    def _virtual_screen(self) -> Rect:
+        m = self._sct.monitors[0]
+        return m["left"], m["top"], m["width"], m["height"]
+
+    def grab(self, rect: Rect) -> np.ndarray:
+        if self.method == "dxcam" and not self._dx_disabled:
+            frame = self._grab_dx(rect)
+            if frame is not None:
+                return frame
+        return self._grab_mss(rect)
+
+    # ------------------------------------------------------------- dxcam
+    def _dx_camera_for(self, rect: Rect):
+        """(camera, desktop rect of its output) for the output that fully contains ``rect``."""
+        import dxcam
+
+        l, t, w, h = rect
+        idx = 0
+        while True:
+            if idx not in _DX_CAMERAS:
+                try:
+                    cam = dxcam.create(output_idx=idx, output_color="BGR")
+                except Exception:  # noqa: BLE001 - no output with this index
+                    return None, None
+                dc = cam._output.desc.DesktopCoordinates
+                _DX_CAMERAS[idx] = (cam, (dc.left, dc.top, dc.right, dc.bottom))
+            cam, (ol, ot, orr, ob) = _DX_CAMERAS[idx]
+            if ol <= l and ot <= t and l + w <= orr and t + h <= ob:
+                return cam, (ol, ot, orr, ob)
+            idx += 1
+            if idx > 8:
+                return None, None
+
+    def _grab_dx(self, rect: Rect) -> np.ndarray | None:
+        """A frame via DXGI desktop duplication, or None to use mss for this grab (rect spans
+        several displays, nothing captured yet for a new region, or an error)."""
+        try:
+            cam, out = self._dx_camera_for(rect)
+            if cam is None:
+                return None
+            l, t, w, h = rect
+            # Always grab the whole display and cut the area out here: changing dxcam's capture
+            # region rebuilds its staging surface, which hits the same double release and crashes.
+            # new_frame_only=False: an unchanged screen gives back the last frame.
+            full = cam.grab(new_frame_only=False)
+            if full is None:
+                return None
+            x, y = l - out[0], t - out[1]
+            if x == 0 and y == 0 and (h, w) == full.shape[:2]:
+                frame = full
+            else:
+                frame = np.ascontiguousarray(full[y:y + h, x:x + w])
+            self._dx_errors = 0
+            return frame
+        except ImportError as e:
+            self._give_up_dx(f"dxcam is not installed ({e})")
+        except Exception as e:  # noqa: BLE001 - e.g. secure desktop, display mode change
+            self._dx_errors += 1
+            log.warning("dxcam grab failed (%d/%d): %s", self._dx_errors, self.DX_MAX_ERRORS, e)
+            if self._dx_errors >= self.DX_MAX_ERRORS:
+                self._give_up_dx(f"dxcam kept failing ({e})")
+        return None
+
+    def _give_up_dx(self, why: str) -> None:
+        self._dx_disabled = why
+        self.notice = f"Fast capture unavailable: {why}. Using standard capture."
+        log.warning(self.notice)
+
+    # --------------------------------------------------------------- mss
+    def _grab_mss(self, rect: Rect) -> np.ndarray:
+        l, t, w, h = rect
+        shot = self._sct.grab({"left": int(l), "top": int(t), "width": int(w), "height": int(h)})
+        # BGRA -> BGR. OpenCV does this in ~2.5 ms for a 2256x1504 screen; slicing off the alpha
+        # channel with numpy and making it contiguous took ~20 ms.
+        return cv2.cvtColor(np.asarray(shot), cv2.COLOR_BGRA2BGR)
+
+    def close(self) -> None:
+        try:
+            self._sct.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def clip_rect(r: Rect, bounds: Rect) -> Rect | None:
+    l, t, w, h = r
+    bl, bt, bw, bh = bounds
+    x0, y0 = max(l, bl), max(t, bt)
+    x1, y1 = min(l + w, bl + bw), min(t + h, bt + bh)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return None
+    return x0, y0, x1 - x0, y1 - y0

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fake player test page</title>
+<style>
+  :root { --bg: #f1f2f3; --fg: #18191c; --muted: #61666d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+  nav { background: #fff; padding: 14px 24px; display: flex; gap: 28px; font-size: 15px; }
+  main { display: flex; gap: 2.5vw; padding: 16px 2.5vw; }
+  .left { flex: 0 0 66%; }
+  .right { flex: 1; display: flex; flex-direction: column; gap: 22px; padding-top: 44px; font-size: clamp(12px, 1.2vw, 18px); }
+  h1 { font-size: clamp(16px, 1.6vw, 26px); margin: 4px 0 12px; }
+  .player { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #000; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .wm { position: absolute; top: 3%; right: 2.5%; color: rgba(235,235,235,.85); font-weight: bold; font-size: 2.6cqw; }
+  .player { container-type: inline-size; }
+  .dm { position: absolute; left: 100%; white-space: nowrap; color: #fff; font-weight: bold; font-size: 2.6cqw;
+        text-shadow: 0 0 2px #000, 0 0 2px #000; animation: fly linear forwards; }
+  @keyframes fly { to { transform: translateX(calc(-100cqw - 100%)); } }
+  .sub { position: absolute; left: 0; right: 0; bottom: 8%; text-align: center; color: #fff; font-weight: bold;
+         font-size: 4.2cqw; text-shadow: -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 0 4px #000; }
+  .bar { background: #fff; display: flex; justify-content: space-between; padding: 10px 16px; font-size: 14px; }
+  .meta { color: var(--muted); font-size: 13px; padding: 10px 0; }
+</style>
+</head>
+<body>
+<nav><span>首页</span><span>番剧</span><span>直播</span><span>游戏中心</span><span>会员购</span><span>Search</span><span>登录</span></nav>
+<main>
+  <div class="left">
+    <h1>【中字】字幕识别测试视频 第3集</h1>
+    <div class="player" id="player">
+      <canvas id="cv"></canvas>
+      <div class="wm">哔哩哔哩 bilibili</div>
+      <div class="sub" id="sub"></div>
+    </div>
+    <div class="bar"><span id="clock">12:34 / 45:00</span><span>1080P 高清 &nbsp; 倍速</span></div>
+    <div class="meta">1234人正在看，已装填 5678 条弹幕</div>
+  </div>
+  <div class="right">
+    <div>【4K】城市夜景延时摄影合集</div>
+    <div>十分钟学会做红烧肉</div>
+    <div>UP主: 小明同学 · 12.3万播放</div>
+    <div>最新游戏实况 第二期</div>
+    <div>Python 入门教程 全集</div>
+  </div>
+</main>
+<script>
+  // Subtitle script: [text, seconds shown]; a short gap follows each line.
+  const SUBS = [
+    ["我们明天早上八点在学校门口见面吧", 3],
+    ["你确定这个计划真的可行吗", 3],
+    ["别担心，一切都会好起来的", 3],
+    ["这家餐厅的菜真的很好吃", 3],
+    ["我已经等了你整整一个小时了", 3],
+    ["下次再迟到我就不等你了", 3],
+  ];
+  const DANMAKU = ["前方高能预警", "哈哈哈哈哈哈哈", "这也太好笑了吧", "awsl", "爷青回", "名场面来了", "泪目", "第一次看到这里"];
+  const sub = document.getElementById("sub"), player = document.getElementById("player");
+
+  let i = 0;
+  function nextSub() {
+    const [text, secs] = SUBS[i % SUBS.length];
+    sub.textContent = text;
+    setTimeout(() => { sub.textContent = ""; i++; setTimeout(nextSub, 500); }, secs * 1000);
+  }
+  nextSub();
+
+  let d = 0;
+  function spawnDanmaku() {
+    const el = document.createElement("div");
+    el.className = "dm";
+    el.textContent = DANMAKU[d++ % DANMAKU.length];
+    el.style.top = (4 + (d * 9) % 36) + "%";
+    el.style.animationDuration = (7 + (d % 3)) + "s";
+    el.addEventListener("animationend", () => el.remove());
+    player.appendChild(el);
+    setTimeout(spawnDanmaku, 900);
+  }
+  spawnDanmaku();
+
+  let sec = 754;
+  setInterval(() => { sec++; document.getElementById("clock").textContent =
+    `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")} / 45:00`; }, 1000);
+
+  // moving "video" content
+  const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+  function draw(t) {
+    const w = cv.width = player.clientWidth, h = cv.height = player.clientHeight;
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    const p = t / 1000;
+    g.addColorStop(0, `hsl(${(p * 20) % 360}, 45%, 30%)`);
+    g.addColorStop(1, `hsl(${(p * 20 + 140) % 360}, 45%, 22%)`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(220,170,90,.9)";
+    ctx.beginPath(); ctx.arc((p * 120) % (w + 200) - 100, h * 0.45, h * 0.12, 0, Math.PI * 2); ctx.fill();
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+</script>
+</body>
+</html>

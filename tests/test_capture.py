@@ -1,0 +1,91 @@
+"""Capture method selection: dxcam (DXGI) with fallback to mss. Uses a fake dxcam module."""
+from __future__ import annotations
+
+import sys
+import types
+
+import numpy as np
+import pytest
+
+from subtrans import capture
+from subtrans.capture import Capturer
+
+
+class FakeCam:
+    def __init__(self, rect, fail=False):
+        l, t, r, b = rect
+        self._output = types.SimpleNamespace(desc=types.SimpleNamespace(
+            DesktopCoordinates=types.SimpleNamespace(left=l, top=t, right=r, bottom=b)))
+        self.fail = fail
+        self.regions = []
+
+    def grab(self, region=None, new_frame_only=True):
+        if self.fail:
+            raise OSError("DXGI_ERROR_ACCESS_LOST")
+        assert region is None  # changing dxcam's region crashes with dxcam 0.3.0
+        self.regions.append(region)
+        dc = self._output.desc.DesktopCoordinates
+        frame = np.full((dc.bottom - dc.top, dc.right - dc.left, 3), 7, np.uint8)
+        frame[0, 0] = 9  # marks the display's top-left pixel
+        return frame
+
+    def release(self):  # must never be called (crashes with dxcam 0.3.0)
+        raise AssertionError("release() called")
+
+
+@pytest.fixture
+def fake_dxcam(monkeypatch):
+    outputs = [FakeCam((0, 0, 2256, 1504)), FakeCam((2256, 0, 4176, 1080))]  # primary + a second display
+
+    def create(output_idx=0, output_color="BGR"):
+        if output_idx >= len(outputs):
+            raise IndexError("no such output")
+        return outputs[output_idx]
+
+    monkeypatch.setitem(sys.modules, "dxcam", types.SimpleNamespace(create=create))
+    monkeypatch.setattr(capture, "_DX_CAMERAS", {})
+    return outputs
+
+
+def make(monkeypatch, method="dxcam") -> Capturer:
+    cap = Capturer(method)
+    monkeypatch.setattr(cap, "_grab_mss", lambda rect: np.zeros((rect[3], rect[2], 3), np.uint8))
+    return cap
+
+
+def test_dxcam_grabs_the_region_relative_to_its_display(fake_dxcam, monkeypatch):
+    cap = make(monkeypatch)
+    f = cap.grab((100, 200, 300, 50))
+    assert f.shape == (50, 300, 3) and f[0, 0, 0] == 7 and f.flags["C_CONTIGUOUS"]  # cut from a dxcam frame
+    assert cap.grab((0, 0, 2256, 1504))[0, 0, 0] == 9  # the whole display
+    f = cap.grab((2256, 0, 100, 100))  # second display: its own top-left corner
+    assert f.shape == (100, 100, 3) and f[0, 0, 0] == 9 and len(fake_dxcam[1].regions) == 1
+
+
+def test_region_across_two_displays_falls_back_to_mss(fake_dxcam, monkeypatch):
+    cap = make(monkeypatch)
+    f = cap.grab((2200, 0, 200, 100))
+    assert f[0, 0, 0] == 0  # mss
+
+
+def test_dxcam_that_keeps_failing_is_given_up_with_a_notice(fake_dxcam, monkeypatch):
+    fake_dxcam[0].fail = True
+    cap = make(monkeypatch)
+    for _ in range(Capturer.DX_MAX_ERRORS):
+        assert cap.grab((0, 0, 100, 100))[0, 0, 0] == 0  # each failed grab still returns a frame (mss)
+    assert cap._dx_disabled and "standard capture" in cap.notice
+    fake_dxcam[0].fail = False
+    assert cap.grab((0, 0, 100, 100))[0, 0, 0] == 0  # stays on mss
+
+
+def test_missing_dxcam_falls_back(monkeypatch):
+    monkeypatch.setitem(sys.modules, "dxcam", None)  # import raises ImportError
+    monkeypatch.setattr(capture, "_DX_CAMERAS", {})
+    cap = make(monkeypatch)
+    assert cap.grab((0, 0, 64, 64)).shape == (64, 64, 3)
+    assert "not installed" in cap.notice
+
+
+def test_standard_method_never_touches_dxcam(fake_dxcam, monkeypatch):
+    cap = make(monkeypatch, method="mss")
+    assert cap.grab((0, 0, 10, 10))[0, 0, 0] == 0 and fake_dxcam[0].regions == []

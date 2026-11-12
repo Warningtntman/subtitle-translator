@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+state.json
+translation_cache.json
+subtrans.log*
+demo_out/
+startup_error.log
+models/
