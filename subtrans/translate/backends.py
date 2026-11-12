@@ -108,14 +108,24 @@ class GoogleTranslator(Translator):
         return html.unescape(self._TAG.sub("", m.group(1))).strip() or None
 
     def translate(self, text: str, context: list[str]) -> str:
+        return self.translate_tagged(text, context)[0]
+
+    def translate_tagged(self, text: str, context: list[str]) -> tuple[str, str]:
         if time.monotonic() >= self._blocked_until:
             try:
                 out = self._google(text)
                 if out:
-                    return out
+                    return out, self.cache_tag
             except Exception as e:  # noqa: BLE001 - network hiccup: fall through to MyMemory
                 log.warning("Google Translate request failed (%s); using MyMemory for this line", e)
-        return self._fallback.translate(text, context)
+        # cached as MyMemory's, so it isn't served as Google's once Google answers again
+        return self._fallback.translate(text, context), self._fallback.cache_tag
+
+    def lookup_tags(self) -> list[str]:
+        tags = [self.cache_tag]
+        if time.monotonic() < self._blocked_until:  # while Google refuses, MyMemory's answers will do
+            tags.append(self._fallback.cache_tag)
+        return tags
 
 
 def deepl_target(code: str) -> str:

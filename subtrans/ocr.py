@@ -45,6 +45,7 @@ class TextBox:
     # Chinese line (see OcrEngine.recognize); None = the box is as detected
     trim: tuple[float, float] | None = None
     raw_text: str | None = None  # the reading before that cleanup (ignore patterns look at it)
+    min_conf: float | None = None  # lowest per-character confidence among its Chinese characters
     _bc: tuple | None = field(default=None, repr=False, compare=False)  # (poly, x0, y0, x1, y1) cache
 
     def apply_trim(self, f0: float, f1: float) -> None:
@@ -227,6 +228,12 @@ class OcrEngine:
             s = float(s)
             b.text = t.strip() if s >= self.text_score else ""
             b.rec_score = s
+            # A misread character usually has low confidence (a caption still animating in),
+            # so a later, surer reading of the same line can replace it (SubtitleState).
+            confs = getattr(words[i], "confs", None) if i < len(words) else None
+            if b.text and confs is not None and len(confs) == len(t):
+                cj = [float(c) for ch, c in zip(t, confs) if has_cjk(ch)]
+                b.min_conf = min(cj) if cj else None
             if b.text and self.trim_mixed_lines and i < len(words):
                 self._trim_mixed(b, t, words[i], crops[i])
         self.last_timings["rec"] = time.perf_counter() - t0

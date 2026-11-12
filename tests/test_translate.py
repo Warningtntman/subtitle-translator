@@ -265,6 +265,27 @@ def test_hy_mt_model_translates():
     assert "fried rice" in out.lower() and all(ord(ch) < 0x3000 for ch in out), out
 
 
+def test_translation_benchmark_script_and_reference_set():
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("eval_translators", root / "scripts" / "eval_translators.py")
+    ev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ev)
+    ref = "Hello, is anyone there? Two servings of fried rice, please!"
+    assert ev.chrf(ref, [ref]) == 100.0 and ev.chrf("", [ref]) == 0.0
+    near = ev.chrf("Hello, is anyone there? Two portions of fried rice, please!", [ref])
+    wrong = ev.chrf("Hello, is anyone there? Thank you for the fried rice.", [ref])
+    assert near > wrong > ev.chrf("The kitten actually prefers cigar tea.", [ref])
+    assert ev.chrf("Where's the Doctor?", ["", "Where's the Doctor?"]) == 100.0  # the better reference counts
+    refs = json.loads((root / "tests" / "data" / "translation_refs.json").read_text(encoding="utf-8"))
+    assert len(refs) == 167 and [r["i"] for r in refs] == list(range(167))
+    assert all(r["ocr"] and r["ref_en"] for r in refs)
+    assert {r["kind"] for r in refs} <= {"clean", "misread", "garbled", "fragment", "sign"}
+
+
 def test_two_captions_at_once_both_get_their_translation():
     tr = FakeTranslator({"上面": 0.3, "下面": 0.05, "新的": 0.05})
     svc, results, _ = make_service(tr)

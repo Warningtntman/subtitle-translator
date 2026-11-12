@@ -31,6 +31,7 @@ class SubtitlePick:
     score: float
     indices: list[int]  # indices into the boxes list
     line_height: float
+    conf: float | None = None  # lowest character confidence over the caption's lines
 
     @property
     def cx(self) -> float:
@@ -154,11 +155,12 @@ class Scorer:
                 b.score = EXCLUDED
                 continue
             if self._in_logo_corner(b, ref, locked):
-                self._remember_corner(b.text)
+                if video_known:  # before that the "corners" are the screen's: tab titles, nav bars
+                    self._remember_corner(b.text)
                 b.flags.add("corner")
                 b.score = EXCLUDED
                 continue
-            if self._known_corner_text(b, ref, locked):
+            if video_known and self._known_corner_text(b, ref, locked):
                 # the watermark again, in a box made taller by danmaku passing through it
                 b.flags.add("corner")
                 b.score = EXCLUDED
@@ -271,8 +273,9 @@ class Scorer:
                     x1 = max(x1, o.x1)
                 elif -0.2 * lh <= x0 - o.x1 <= 1.0 * lh:
                     x0 = min(x0, o.x0)
+        confs = [boxes[i].min_conf for i in group if boxes[i].min_conf is not None]
         return SubtitlePick(text=text, lines=lines, rect=(int(x0), int(y0), int(x1), int(y1)),
-                            score=score, indices=group, line_height=lh)
+                            score=score, indices=group, line_height=lh, conf=min(confs) if confs else None)
 
     @staticmethod
     def _assembling(boxes: list[TextBox]) -> set[int]:
@@ -304,6 +307,10 @@ class Scorer:
 
     CORNER_SEEN = 3  # scans a corner text must be seen on before it's known
     CORNER_MAX = 50
+
+    def forget_corners(self) -> None:
+        """Another source or page: its watermark text is learnt again."""
+        self._corner_texts.clear()
 
     def _remember_corner(self, text: str | None) -> None:
         n = normalize(text)

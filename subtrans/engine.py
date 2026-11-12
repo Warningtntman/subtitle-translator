@@ -128,6 +128,7 @@ class SubtitleEngine:
     def reset(self) -> None:
         self.tracker.reset()
         self.diff.reset()
+        self.scorer.forget_corners()
         self._watch_since, self._danmaku_t = None, None
         self.last_picks = []
         self.last_ocr_t = -1e9
@@ -287,6 +288,7 @@ class SubtitleEngine:
             log.info("back on a page seen before; video area restored")
         else:
             self._watch_since = None  # a page we don't know: wait for it to prove danmaku-free
+        self.scorer.forget_corners()  # another page's corners (re-learnt within a few scans)
         self.last_picks = []
         self._last_pick_t = -1e9
         return True
@@ -329,6 +331,7 @@ class SubtitleState:
         self.current_rect: tuple[int, int, int, int] | None = None
         self.last_seen = -1e9
         self.shown_t = -1e9  # when the current line was shown
+        self.conf: float | None = None  # OCR confidence (lowest character) of the reading shown
         self._cand: str | None = None
         self._cand_n = 0
         self.cand_rect: tuple[int, int, int, int] | None = None
@@ -366,6 +369,16 @@ class SubtitleState:
         return None
 
     REVEAL_S = 2.0  # how long after a line is shown a fuller reading of it replaces it
+    UPGRADE_S = 2.0  # how long after a line is shown a surer reading of it replaces it
+    UPGRADE_MARGIN = 0.1  # ...by at least this much (lowest character confidence)
+
+    def _surer(self, text: str, t: float, conf: float | None) -> bool:
+        """The same line read again with as many characters but more confidently: the first
+        reading caught the caption still animating in (溥士人呢 0.58 -> 博士人呢 0.99)."""
+        if conf is None or self.conf is None or t - self.shown_t > self.UPGRADE_S:
+            return False
+        a, b = normalize(text), normalize(self.current)
+        return a != b and len(a) == len(b) and conf >= self.conf + self.UPGRADE_MARGIN
 
     def _revealed_more(self, text: str, t: float, rect) -> bool:
         """Moments after the line was shown, a reading with all of it plus a few more characters:
@@ -393,9 +406,10 @@ class SubtitleState:
             return "part"
         return self._misread(text, t, rect)
 
-    def update(self, text: str | None, t: float, rect: tuple[int, int, int, int] | None = None) -> str | None:
+    def update(self, text: str | None, t: float, rect: tuple[int, int, int, int] | None = None,
+               conf: float | None = None) -> str | None:
         """Returns new subtitle text, "" to clear, or None for no change. ``rect`` is where the
-        reading is on screen (optional)."""
+        reading is on screen, ``conf`` the OCR's lowest character confidence for it (both optional)."""
         c = self.cfg
         if text:
             kind = self.classify(text, t, rect)
@@ -406,6 +420,9 @@ class SubtitleState:
                 if rect is not None and kind == "whole":  # a part sits inside the line; keep the line's place
                     self.current_rect = rect
                 self._cand, self._cand_n = None, 0
+                if self._surer(text, t, conf):
+                    self.current, self.conf = text, conf  # shown_t stays: one window per line
+                    return self.current
                 return None
             if self._cand and is_same(text, self._cand, c.similarity_threshold):
                 self._cand_n += 1
@@ -416,6 +433,7 @@ class SubtitleState:
             if self._cand_n >= max(1, c.stability_frames):
                 self.current, self.last_seen, self.current_rect = self._cand, t, rect
                 self.shown_t = t
+                self.conf = conf
                 self._cand, self._cand_n = None, 0
                 return self.current
             return None
@@ -460,15 +478,22 @@ class CaptionSlots:
     def pending(self) -> list[str]:
         return [st.pending for st in self.slots.values() if st.pending]
 
+    def clear_all(self) -> list[int]:
+        """Forget every caption (paused, or the source went away). Returns the slots that were
+        showing one, so they can be taken down."""
+        shown = [sid for sid, st in self.slots.items() if st.current]
+        self.slots.clear()
+        return shown
+
     def update(self, picks: list, t: float) -> list:
-        """``picks``: (text, rect) of each caption seen this tick, best first. Returns events
+        """``picks``: (text, rect[, OCR confidence]) of each caption seen this tick, best first. Returns events
         (slot id, new text or "" to clear, rect)."""
         free = dict(self.slots)
         pairs: list[tuple[int, int]] = []  # (pick index, slot id)
         rest = list(range(len(picks)))
         for by_text in (True, False):
             for i in list(rest):
-                text, rect = picks[i]
+                text, rect = picks[i][:2]
                 best, best_v = None, 0.0
                 for sid, st in free.items():
                     if by_text:
@@ -484,7 +509,7 @@ class CaptionSlots:
                     rest.remove(i)
         for i in list(rest):
             # a piece of a caption another pick already stands for (a box the merge missed)
-            text, rect = picks[i]
+            text, rect = picks[i][:2]
             if any(self.slots[sid].classify(text, t, rect) for _, sid in pairs):
                 rest.remove(i)
         for i in rest:
@@ -493,8 +518,8 @@ class CaptionSlots:
             pairs.append((i, sid))
         events = []
         for i, sid in sorted(pairs):
-            text, rect = picks[i]
-            ev = self.slots[sid].update(text, t, rect)
+            text, rect = picks[i][:2]
+            ev = self.slots[sid].update(text, t, rect, picks[i][2] if len(picks[i]) > 2 else None)
             if ev:
                 events.append((sid, ev, rect))
         new_line = any(ev for _, ev, _ in events)

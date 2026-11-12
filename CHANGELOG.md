@@ -2,6 +2,29 @@
 
 The version is in `subtrans/version.py` and shows in the control window's title bar, the tray tooltip and the first line the app writes to `subtrans.log`. `python run.py --version` prints it. When a newer version has been saved to disk while the app is running, the control window says so: restart the app to use it.
 
+## 1.6.0 - 2026-11-12
+
+Fixes from a review of the whole program:
+
+- **Pause works again**: it raised an error, so scanning stopped while the window still said "Running" and the last translation stayed on screen. Pausing now takes every caption down, and after Resume the line on screen is shown again.
+- **A translation could get stuck on "translating…"** when the line's first sighting and its confirmed reading differed only in punctuation or spacing ("你好，世界！" / "你好世界"): the early translation was ready but wasn't matched to the caption.
+- **Scanning no longer stops for good after one failed screen grab** (lock screen, a UAC prompt, a display change): it retries, and gets a fresh screen grabber if it keeps failing.
+- **Captions are taken down when the captured window is minimised or closed**, instead of staying on screen.
+- **Window capture keeps its window when the page title changes** (the next video), and at start-up a window whose saved title is gone is found by its program ("… - Google Chrome") if there is only one.
+- **Monitor changes are picked up while running** (resolution change, a monitor plugged in or out).
+- **A locked band that no longer fits** (window resized, monitor gone) is no longer scanned as if locked: the whole source is scanned normally, and the status line says so.
+- **The lock, the settings and the translation cache are saved as you go** (the lock at once, the rest every minute and when Windows shuts down), not only on Quit.
+- **The local translator into Japanese or Traditional Chinese** no longer mistakes every translation for the Chinese echoed back.
+- **Switching local models can't leave the old model running** in the background (over 1 GB of memory) if it was still starting up.
+- **The watermark memory only learns from the video's corners**, not from browser tab titles before the video is found, and starts afresh on a new page.
+- **A damaged `state.json` or `translation_cache.json`** (valid JSON of the wrong shape) is ignored instead of breaking settings or start-up.
+- **Google's MyMemory fallback** is cached as MyMemory's, so its answers aren't served as Google's once Google works again.
+
+Also new:
+
+- **Misread captions**: when OCR catches a caption still animating in, it often misreads a character (溥士人呢, 鲸鱼不生立); the next scan reads it right with much higher confidence. A surer reading of the same line, within 2 seconds of it appearing, now replaces the first one (`SubtitleState`, using the OCR's per-character confidence, which costs nothing extra). Before the local model translates a line, safe fixes are made: a dash read as 一 ("兄弟一", translated as "Brother one"), 呜 read as 鸣, a doubled stutter syllable (难难道说); a line that is only an exclamation ("嗯……", "呜呜呜") is translated from a table instead of by the model. On the 31 misread or partial test captions this lifted the graded score from 1.23 / 1.42 / 1.87 to about 1.75 / 1.94 / 2.26 (Qwen / Hy-MT2 / Index-Translate), with no clean line made worse and no extra time per line.
+- **Translation benchmark**: `scripts\eval_translators.py` runs the local models over 167 real captions (`tests/data/translation_refs.json`, with what each caption really says and a reference translation) and reports speed and a chrF score. Graded line by line against the references, the three local models averaged 2.56 (Index-Translate), 2.18 (Hy-MT2) and 1.90 (Qwen) out of 3.
+
 ## 1.5.0 - 2026-11-12
 
 - **Third local model: Index-Translate-2B**, Bilibili's own translation model (Apache-2.0, 1.3 GB). It gave the best translations of the three on the test captions: natural English, Arknights names and terms (Kal'tsit, Skadi, Originium Arts, operators) and internet slang ("博士你别似了啊" becomes "Doctor, don't die!"). It's also the slowest, about 1.3 s per line while OCR runs, against 0.5 s for Qwen and 0.63 s for Hy-MT2. Pick it next to "Local (offline)" or in the tray menu; `scripts\get_local_model.py index` downloads it. It gets its own prompt format, told that the text is OCR'd subtitles, with its thinking mode switched off.

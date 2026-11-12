@@ -167,6 +167,18 @@ All three were run on the 167 different captions from the five test recordings. 
 
 Index-Translate-2B, from Bilibili's own team, translated best: better than Hy-MT2 on about 60 lines and worse on about 4. Its English reads naturally ("Big Cat, you've crossed the line!"), it knows Arknights names and terms (Kal'tsit, Skadi, Aegir, Rhodes Island, Originium Arts, "operators") and internet slang: "博士你别似了啊", with 似 standing in for 死, became "Doctor, don't die!", which the other two missed. It still sometimes gets a name slightly wrong ("Alerine" for Irene) and reads "香茄汤" literally too. It's built on Qwen3.5 with a much larger vocabulary, which makes it the slowest: a caption appears about 0.8 s later than with Qwen, which matters for short lines. It gets its subtitle prompt format, told that the text is OCR'd video subtitles (that read misrecognised lines a little better than its plain prompt, at the same speed), with its thinking mode switched off. Get it with `scripts\get_local_model.py index`.
 
+Every line was also graded 0-3 against careful reference translations (3 = right and natural, 0 = wrong):
+
+| Model | Average | Lines graded 3 | On lines the OCR misread or cut short |
+|---|---|---|---|
+| Qwen2.5 1.5B | 1.90 | 48 of 167 | 1.23 |
+| Hy-MT2 1.8B | 2.18 | 65 | 1.42 |
+| Index-Translate 2B | 2.56 | 113 | 1.87 |
+
+Before the local model translates a line, a few OCR misreadings that are safe to fix without a model are fixed (`subtrans\ocrfix.py`): a dash or trailing dots read as 一 ("兄弟一", which the models translate as "Brother one"), 呜 read as 鸣, a doubled stutter syllable ("难难道说"). A line that is only an exclamation ("嗯……", "呜呜呜") is translated from a table ("Mm...", "Waaah") rather than by the model, which turned those into "Okay" or "Wheeee". Together with the surer-reading rule (see [How it picks the subtitle](#how-it-picks-the-subtitle)) this lifted the misread and partial lines' grade to about 1.75 / 1.94 / 2.26, without making any clean line worse. Asking the model to correct the Chinese first, offering it the OCR's second-choice characters, or telling Hy-MT2 to expect typos were tried and didn't help.
+
+To rerun the comparison, for example after a new model comes out, use `.venv\Scripts\python.exe scripts\eval_translators.py` (or name models: `qwen`, `hy-mt2`, `index`, or a `.gguf` path). It translates the 167 captions in `tests\data\translation_refs.json` through the app's own translator and prints the time per line and a chrF score against the references (0-100). chrF is rough: it ranks Index-Translate clearly first (54 against about 40) but can't tell Qwen and Hy-MT2 apart, which the grades do.
+
 Saved translations are kept separately per model.
 
 The app starts llama.cpp's `llama-server` in the background on a private localhost port. That takes 1 to 2 seconds and happens as soon as you pick it, not at the first subtitle. The model uses about 1.5 GB of RAM while this translator is selected. It stops when you switch to another translator or quit, and Windows kills it too if the app crashes or is force-closed.
@@ -206,7 +218,7 @@ Every scan does four things:
    - Off-centre captions. Animations often put a line next to the speaker or at the top of the frame instead of bottom-centre. Big Chinese text inside the video area is accepted (`offcenter_captions`) once it has been seen on two scans.
    - Several captions. After the best one, other text that qualifies on its own (a normal subtitle score, or the off-centre rule) becomes another caption, up to `max_captions`. It has to be inside the video area and not overlap a caption already picked, and only once the video area is known. Each caption keeps its own current line, so a top caption and a bottom subtitle change and clear independently. A piece of a caption that's already showing never becomes a caption of its own.
    - When most of the on-screen text moves at once (you switched windows or scrolled), the tool forgets positions and the video area and starts over. Text memory is kept. It remembers the layout it left, so switching back to the video page brings the video area back at once.
-4. Compare each caption with the line currently shown for it using a fuzzy match (`rapidfuzz`, threshold 85). One misread character doesn't trigger a new translation, and neither does a reading of only part of the current line, such as half of it hidden behind the player controls. With danmaku crossing a caption, each scan can read it a little differently. A reading at the same spot moments later that shares most of its characters with the current line counts as a misread of it, not a new line (`subtitle.same_spot_min_shared`). A longer reading, where more of the line has appeared, is still treated as new, and within 2 seconds of a line being shown, a reading with all of it plus a few more characters replaces it (the line was caught still appearing).
+4. Compare each caption with the line currently shown for it using a fuzzy match (`rapidfuzz`, threshold 85). One misread character doesn't trigger a new translation, and neither does a reading of only part of the current line, such as half of it hidden behind the player controls. With danmaku crossing a caption, each scan can read it a little differently. A reading at the same spot moments later that shares most of its characters with the current line counts as a misread of it, not a new line (`subtitle.same_spot_min_shared`). A longer reading, where more of the line has appeared, is still treated as new, and within 2 seconds of a line being shown, a reading with all of it plus a few more characters replaces it (the line was caught still appearing). So does a reading with the same number of characters that the OCR is clearly surer of: a caption caught while animating in often has a character misread with low confidence ("溥士人呢", 0.58), and the next scan reads it right ("博士人呢", 0.99).
 
 ### Tested on a real video
 
@@ -271,7 +283,7 @@ Then set `ocr.use_directml: true`. Measure before keeping it. RapidOCR's docs sa
 python -m pytest
 ```
 
-That runs 94 tests. The logic tests cover dedupe, scoring, tracking, text memory, region locking, video-area stability, config layering, overlay placement, and the translation service (parallel requests, early translation, the Google-to-MyMemory fallback) and the local translator, including a real translation with the model when it's downloaded. The OCR tests run the real model over generated frames with a changing subtitle, scrolling danmaku and a static watermark. They check that each subtitle is emitted exactly once, that danmaku is never chosen, and that a window popping up over the page never turns half-hidden page text into a subtitle.
+That runs 132 tests. The logic tests cover dedupe, scoring, tracking, text memory, region locking, video-area stability, config layering, overlay placement, and the translation service (parallel requests, early translation, the Google-to-MyMemory fallback) and the local translator, including a real translation with the model when it's downloaded. The OCR tests run the real model over generated frames with a changing subtitle, scrolling danmaku and a static watermark. They check that each subtitle is emitted exactly once, that danmaku is never chosen, and that a window popping up over the page never turns half-hidden page text into a subtitle.
 
 ## Layout
 

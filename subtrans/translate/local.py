@@ -22,7 +22,8 @@ from ctypes import wintypes
 from pathlib import Path
 
 from ..config import ROOT, LocalCfg
-from ..dedupe import cjk_ratio
+from ..dedupe import cjk_ratio, normalize
+from ..ocrfix import clean_ocr, interjection_translation
 from .base import LANG_NAMES, TranslationError, Translator, llm_user_prompt
 from .backends import http_session
 
@@ -158,10 +159,11 @@ class LocalLLMTranslator(Translator):
         self._port = 0
         self._lock = threading.Lock()
         self._log_tail: list[str] = []
+        self._closed = False  # replaced by another translator: never start the server again
 
     @property
     def cache_tag(self) -> str:
-        return f"local:{self.model.stem}:{self.lang}"
+        return f"local:{self.model.stem}:{self.lang}:f1"  # f1: OCR clean-up before translating
 
     def available(self) -> tuple[bool, str]:
         if not self.exe.exists():
@@ -179,6 +181,8 @@ class LocalLLMTranslator(Translator):
 
     def _ensure_server(self) -> int:
         with self._lock:
+            if self._closed:
+                raise TranslationError("this local model was closed (another translator was chosen)")
             if self._proc is not None and self._proc.poll() is None:
                 return self._port
             ok, why = self.available()
@@ -224,6 +228,7 @@ class LocalLLMTranslator(Translator):
 
     def close(self) -> None:
         with self._lock:
+            self._closed = True
             self._stop_locked()
 
     def _stop_locked(self) -> None:
@@ -292,15 +297,29 @@ class LocalLLMTranslator(Translator):
         return s or out
 
     def translate(self, text: str, context: list[str]) -> str:
+        text = clean_ocr(text)  # a dash read as 一, 呜 read as 鸣, a doubled stutter syllable
+        if self.target == "en":
+            quick = interjection_translation(text)  # "嗯……", "呜呜呜": no model needed
+            if quick:
+                return quick
         # only Qwen takes previous lines: the translation models got slower and less reliable with them
         use_context = self.cfg.use_context and context and self.family == "qwen"
         user = llm_user_prompt(text, context) if use_context else text
         out = self.clean(self._chat(user, retry_hint=False))
-        if not out or cjk_ratio(out) > 0.3:  # small models occasionally echo the Chinese back
+        if self._untranslated(out, text):  # small models occasionally echo the Chinese back
             out = self.clean(self._chat(text, retry_hint=True))
-        if not out or cjk_ratio(out) > 0.3:
+        if self._untranslated(out, text):
             raise TranslationError("local model returned no translation")
         return self.strip_stray_han(out)
+
+    def _untranslated(self, out: str, text: str) -> bool:
+        """Empty, or the Chinese came back instead of a translation. Japanese and Traditional
+        Chinese are written with Chinese characters, so for them only an echo of the line counts."""
+        if not out:
+            return True
+        if self.target in _HAN_TARGETS:
+            return normalize(out) == normalize(text)
+        return cjk_ratio(out) > 0.3
 
 
 def find_models(models_dir: Path | None = None) -> list[str]:

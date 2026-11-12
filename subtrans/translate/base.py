@@ -53,6 +53,15 @@ class Translator(ABC):
     @abstractmethod
     def translate(self, text: str, context: list[str]) -> str: ...
 
+    def translate_tagged(self, text: str, context: list[str]) -> tuple[str, str]:
+        """The translation and the cache tag of whoever produced it: a backend that falls back
+        to another service caches that answer under the other service's name."""
+        return self.translate(text, context), self.cache_tag
+
+    def lookup_tags(self) -> list[str]:
+        """Cache tags a line is looked up under, best first."""
+        return [self.cache_tag]
+
     def available(self) -> tuple[bool, str]:
         """(ok, reason) - e.g. (False, 'DEEPL_AUTH_KEY not set')."""
         return True, ""
@@ -82,8 +91,11 @@ class TranslationCache:
         self._dirty = False
         if path and path.exists():
             try:
-                self._d.update(json.loads(path.read_text(encoding="utf-8")))
-            except (OSError, ValueError) as e:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    raise ValueError(f"expected an object, got {type(data).__name__}")
+                self._d.update((str(k), v) for k, v in data.items() if isinstance(v, str))
+            except (OSError, ValueError, TypeError) as e:
                 log.warning("ignoring unreadable translation cache %s: %s", path, e)
 
     @staticmethod
@@ -187,7 +199,7 @@ class TranslationService:
         key = self.cache.key(tr.cache_tag, text)
         with self._lock:
             self._wanted[slot] = key
-        cached = self.cache.get(tr.cache_tag, text)
+        cached = self._cached(tr, text)
         if cached is not None:
             self._remember(text)
             self.on_result(text, cached, None)
@@ -198,9 +210,16 @@ class TranslationService:
         with self._lock:
             self._wanted.pop(slot, None)
 
+    def _cached(self, tr: Translator, text: str) -> str | None:
+        for tag in tr.lookup_tags():
+            hit = self.cache.get(tag, text)
+            if hit is not None:
+                return hit
+        return None
+
     def prefetch(self, text: str) -> None:
         tr = self.translator
-        if self.cache.get(tr.cache_tag, text) is not None:
+        if self._cached(tr, text) is not None:
             return
         self._start(tr, text, self.cache.key(tr.cache_tag, text), required=False)
 
@@ -223,8 +242,9 @@ class TranslationService:
         t0 = time.perf_counter()
         out, err = "", None
         try:
-            out = tr.translate(text, ctx).strip()
-            self.cache.put(tr.cache_tag, text, out)
+            out, tag = tr.translate_tagged(text, ctx)
+            out = out.strip()
+            self.cache.put(tag, text, out)
             log.info("[%s %.2fs] %s -> %s", tr.name, time.perf_counter() - t0, text, out)
         except Exception as e:  # noqa: BLE001 - any backend failure is reported, never fatal
             err = f"{type(e).__name__}: {e}"

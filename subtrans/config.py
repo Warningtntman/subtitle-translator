@@ -11,6 +11,7 @@ import copy
 import dataclasses
 import json
 import logging
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -249,11 +250,15 @@ class Config:
             obj = getattr(obj, p)
         if not hasattr(obj, parts[-1]):
             raise KeyError(dotted)
-        setattr(obj, parts[-1], value)
-        node = self._state
-        for p in parts[:-1]:
-            node = node.setdefault(p, {})
-        node[parts[-1]] = value
+        with _STATE_LOCK:  # the scanning thread saves the lock region too
+            setattr(obj, parts[-1], value)
+            node = self._state
+            for p in parts[:-1]:
+                child = node.get(p)
+                if not isinstance(child, dict):
+                    child = node[p] = {}
+                node = child
+            node[parts[-1]] = value
 
     def get(self, dotted: str) -> Any:
         obj: Any = self
@@ -265,9 +270,14 @@ class Config:
         if self._state_path is None:
             return
         try:
-            self._state_path.write_text(json.dumps(self._state, indent=2, ensure_ascii=False), encoding="utf-8")
+            with _STATE_LOCK:
+                text = json.dumps(self._state, indent=2, ensure_ascii=False)
+            self._state_path.write_text(text, encoding="utf-8")
         except OSError as e:
             log.warning("could not save %s: %s", self._state_path, e)
+
+
+_STATE_LOCK = threading.RLock()
 
 
 def _merge_into(obj: Any, data: dict, path: str = "") -> None:
@@ -279,8 +289,11 @@ def _merge_into(obj: Any, data: dict, path: str = "") -> None:
             log.warning("unknown config key: %s%s", path, key)
             continue
         cur = getattr(obj, key)
-        if dataclasses.is_dataclass(cur) and isinstance(value, dict):
-            _merge_into(cur, value, f"{path}{key}.")
+        if dataclasses.is_dataclass(cur):
+            if isinstance(value, dict):
+                _merge_into(cur, value, f"{path}{key}.")
+            else:
+                log.warning("ignoring config %s%s: expected a section, got %r", path, key, value)
         elif isinstance(cur, dict) and isinstance(value, dict):
             merged = dict(cur)
             merged.update(value)
@@ -303,6 +316,8 @@ def load_config(config_path: Path | str | None = None, state_path: Path | str | 
     if use_state and spath.exists():
         try:
             state = json.loads(spath.read_text(encoding="utf-8"))
+            if not isinstance(state, dict):
+                raise ValueError(f"expected an object, got {type(state).__name__}")
             cfg._state = copy.deepcopy(state)
             _merge_into(cfg, state)
         except (OSError, ValueError) as e:

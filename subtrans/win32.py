@@ -119,10 +119,23 @@ def list_windows() -> list[tuple[int, str]]:
 
 def find_window(title_substring: str) -> int | None:
     needle = title_substring.lower()
-    for hwnd, title in list_windows():
+    wins = list_windows()
+    for hwnd, title in wins:
         if needle in title.lower():
             return hwnd
+    # The title changes with the page (another video or tab), so a title saved last time may be
+    # gone: take the same program's window instead ("... - Google Chrome"), if there is just one.
+    if " - " in title_substring:
+        program = title_substring.rsplit(" - ", 1)[1].strip().lower()
+        same = [hwnd for hwnd, title in wins if program and title.lower().endswith(program)]
+        if len(same) == 1:
+            return same[0]
     return None
+
+
+def is_window(hwnd: int) -> bool:
+    """The window still exists (it may be minimised)."""
+    return bool(IS_WINDOWS and user32.IsWindow(hwnd))
 
 
 def window_rect(hwnd: int) -> tuple[int, int, int, int] | None:

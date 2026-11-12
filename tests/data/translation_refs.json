@@ -1,0 +1,1569 @@
+[
+ {
+  "i": 0,
+  "rec": 1,
+  "frame": 1,
+  "ocr": "(不，阿米娅，你太天真了……)",
+  "zh_true": "(不，阿米娅，你太天真了……)",
+  "kind": "clean",
+  "ref_en": "(No, Amiya, you're too naive...)"
+ },
+ {
+  "i": 1,
+  "rec": 1,
+  "frame": 5,
+  "ocr": "(这一切其实都是煌的计谋)",
+  "zh_true": "(这一切其实都是煌的计谋)",
+  "kind": "clean",
+  "ref_en": "(This was all Blaze's scheme.)"
+ },
+ {
+  "i": 2,
+  "rec": 1,
+  "frame": 15,
+  "ocr": "(一切都是为了让自己被小猫误伤)",
+  "zh_true": "(一切都是为了让自己被小猫误伤)",
+  "kind": "clean",
+  "ref_en": "(It was all so that Kitty would hurt her by accident.)",
+  "note": "小猫 = Rosmontis (迷迭香; official EN Rosmontis, 'Rosemary' accepted); 'Kitty'/'the kitten' both fine"
+ },
+ {
+  "i": 3,
+  "rec": 1,
+  "frame": 24,
+  "ocr": "(而她的真正目的就是一",
+  "zh_true": "(而她的真正目的就是——)",
+  "kind": "misread",
+  "ref_en": "(And her real goal is—)",
+  "ref_en_ocr": "(And her real goal is—",
+  "note": "dash read as 一, closing bracket lost"
+ },
+ {
+  "i": 4,
+  "rec": 1,
+  "frame": 148,
+  "ocr": "小猫~肉丸熟了哦~",
+  "zh_true": "小猫~肉丸熟了哦~",
+  "kind": "clean",
+  "ref_en": "Kitty~ The meatballs are done~"
+ },
+ {
+  "i": 5,
+  "rec": 1,
+  "frame": 160,
+  "ocr": "来~快趁热吃吧！",
+  "zh_true": "来~快趁热吃吧！",
+  "kind": "clean",
+  "ref_en": "Here~ Eat up while it's hot!"
+ },
+ {
+  "i": 6,
+  "rec": 2,
+  "frame": 252,
+  "ocr": "哈哈哈，只是一个小肉丸而已！ 小猫你太夸张啦！",
+  "zh_true": "哈哈哈，只是一个小肉丸而已！ 小猫你太夸张啦！",
+  "kind": "clean",
+  "ref_en": "Hahaha, it's just a little meatball! You're overreacting, Kitty!"
+ },
+ {
+  "i": 7,
+  "rec": 2,
+  "frame": 265,
+  "ocr": "哈哈哈哈！ 看把小猫紧张的",
+  "zh_true": "哈哈哈哈！ 看把小猫紧张的",
+  "kind": "clean",
+  "ref_en": "Hahahaha! Look how nervous Kitty is."
+ },
+ {
+  "i": 8,
+  "rec": 2,
+  "frame": 272,
+  "ocr": "哈哈哈哈！",
+  "zh_true": "哈哈哈哈！",
+  "kind": "clean",
+  "ref_en": "Hahahaha!"
+ },
+ {
+  "i": 9,
+  "rec": 2,
+  "frame": 283,
+  "ocr": "呃啊啊啊啊啊啊啊 好烫！！！",
+  "zh_true": "呃啊啊啊啊啊啊啊 好烫！！！",
+  "kind": "clean",
+  "ref_en": "Aaaaaaaagh! Hot!!!"
+ },
+ {
+  "i": 10,
+  "rec": 2,
+  "frame": 298,
+  "ocr": "呜呜鸣",
+  "zh_true": "呜呜呜……",
+  "kind": "misread",
+  "ref_en": "*sob sob*...",
+  "ref_en_ocr": "Waaah...",
+  "note": "鸣 for 呜"
+ },
+ {
+  "i": 11,
+  "rec": 2,
+  "frame": 304,
+  "ocr": "你总是是太粗心啦",
+  "zh_true": "你总是是太粗心啦",
+  "kind": "fragment",
+  "ref_en": "You're always so careless.",
+  "ref_en_ocr": "You're always so careless.",
+  "note": "tail of the next line; doubled 是 is in the caption itself"
+ },
+ {
+  "i": 12,
+  "rec": 2,
+  "frame": 305,
+  "ocr": "真是的，煌你总是是太粗心啦 是吧博士？",
+  "zh_true": "真是的，煌你总是是太粗心啦 是吧博士？",
+  "kind": "clean",
+  "ref_en": "Honestly, Blaze, you're always so careless. Right, Doctor?"
+ },
+ {
+  "i": 13,
+  "rec": 2,
+  "frame": 311,
+  "ocr": "嗯一",
+  "zh_true": "嗯……",
+  "kind": "misread",
+  "ref_en": "Mm...",
+  "ref_en_ocr": "Mm—",
+  "note": "ellipsis read as 一"
+ },
+ {
+  "i": 14,
+  "rec": 2,
+  "frame": 342,
+  "ocr": "而她的真正目的就是",
+  "zh_true": "(而她的真正目的就是——)",
+  "kind": "clean",
+  "ref_en": "(And her real goal is—)"
+ },
+ {
+  "i": 15,
+  "rec": 2,
+  "frame": 350,
+  "ocr": "(木嘿嘿嘿~小猫~小猫",
+  "zh_true": "(木嘿嘿嘿~小猫~小猫",
+  "kind": "clean",
+  "ref_en": "(Mweheheh~ Kitty~ Kitty~)",
+  "note": "first character hard to read even in frame; a giggle"
+ },
+ {
+  "i": 16,
+  "rec": 2,
+  "frame": 357,
+  "ocr": "(想要独占小猫!)",
+  "zh_true": "(想要独占小猫!)",
+  "kind": "clean",
+  "ref_en": "(To have Kitty all to herself!)"
+ },
+ {
+  "i": 17,
+  "rec": 2,
+  "frame": 364,
+  "ocr": "（居然从一开始就想霸占小猫吗？ 哈基煌，你这家伙……）",
+  "zh_true": "（居然从一开始就想霸占小猫吗？ 哈基煌，你这家伙……）",
+  "kind": "clean",
+  "ref_en": "(So you meant to hog Kitty from the very start? Hachi-Blaze, you little...)",
+  "note": "哈基煌 = 哈基米 meme + 煌; any 'Blaze' rendering accepted"
+ },
+ {
+  "i": 18,
+  "rec": 2,
+  "frame": 379,
+  "ocr": "(虽然可以欣赏两只猫猫贴贴确实不赖)",
+  "zh_true": "(虽然可以欣赏两只猫猫贴贴确实不赖)",
+  "kind": "clean",
+  "ref_en": "(Sure, getting to watch two kitties snuggle isn't bad at all.)"
+ },
+ {
+  "i": 19,
+  "rec": 2,
+  "frame": 390,
+  "ocr": "(但那是废物的思维！)",
+  "zh_true": "(但那是废物的思维！)",
+  "kind": "clean",
+  "ref_en": "(But that's how a loser thinks!)"
+ },
+ {
+  "i": 20,
+  "rec": 2,
+  "frame": 397,
+  "ocr": "(不许从我身边夺走小猫！）",
+  "zh_true": "(不许从我身边夺走小猫！）",
+  "kind": "clean",
+  "ref_en": "(You're not taking Kitty away from me!)"
+ },
+ {
+  "i": 21,
+  "rec": 2,
+  "frame": 410,
+  "ocr": "博士？！",
+  "zh_true": "博士？！",
+  "kind": "clean",
+  "ref_en": "Doctor?!"
+ },
+ {
+  "i": 22,
+  "rec": 2,
+  "frame": 415,
+  "ocr": "呃啊啊啊啊啊啊！",
+  "zh_true": "呃啊啊啊啊啊啊！",
+  "kind": "clean",
+  "ref_en": "Aaaaaaagh!"
+ },
+ {
+  "i": 23,
+  "rec": 2,
+  "frame": 423,
+  "ocr": "嘿嘿嘿",
+  "zh_true": "嘿嘿嘿",
+  "kind": "clean",
+  "ref_en": "Heheheh."
+ },
+ {
+  "i": 24,
+  "rec": 2,
+  "frame": 433,
+  "ocr": "欸？",
+  "zh_true": "欸？",
+  "kind": "clean",
+  "ref_en": "Huh?"
+ },
+ {
+  "i": 25,
+  "rec": 2,
+  "frame": 442,
+  "ocr": "(可恶，被识破了吗…",
+  "zh_true": "(可恶，被识破了吗…",
+  "kind": "clean",
+  "ref_en": "(Damn, did they see through me...)"
+ },
+ {
+  "i": 26,
+  "rec": 2,
+  "frame": 452,
+  "ocr": "(居然用相同的方法抢走了小猫)",
+  "zh_true": "(居然用相同的方法抢走了小猫)",
+  "kind": "clean",
+  "ref_en": "(Stole Kitty away with the exact same trick!)"
+ },
+ {
+  "i": 27,
+  "rec": 2,
+  "frame": 463,
+  "ocr": "(哈基博，你这家伙……",
+  "zh_true": "(哈基博，你这家伙……",
+  "kind": "clean",
+  "ref_en": "(Hachi-Doc, you little...)",
+  "note": "哈基博 = meme nickname for the Doctor"
+ },
+ {
+  "i": 28,
+  "rec": 2,
+  "frame": 475,
+  "ocr": "(哈基煌，你已经输了！",
+  "zh_true": "(哈基煌，你已经输了！",
+  "kind": "clean",
+  "ref_en": "(Hachi-Blaze, you've already lost!)"
+ },
+ {
+  "i": 29,
+  "rec": 2,
+  "frame": 486,
+  "ocr": "(等等！)",
+  "zh_true": "(等等！)",
+  "kind": "clean",
+  "ref_en": "(Wait!)"
+ },
+ {
+  "i": 30,
+  "rec": 2,
+  "frame": 495,
+  "ocr": "(她要做什么？",
+  "zh_true": "(她要做什么？",
+  "kind": "clean",
+  "ref_en": "(What is she going to do?)"
+ },
+ {
+  "i": 31,
+  "rec": 3,
+  "frame": 28,
+  "ocr": "好烫",
+  "zh_true": "好烫",
+  "kind": "clean",
+  "ref_en": "Hot!"
+ },
+ {
+  "i": 32,
+  "rec": 3,
+  "frame": 32,
+  "ocr": "啊阿啊啊",
+  "zh_true": "呃啊啊啊啊啊啊啊",
+  "kind": "garbled",
+  "ref_en": "Aaaaaaaagh!",
+  "ref_en_ocr": "Aaaaah!",
+  "note": "scream partly hidden by danmaku"
+ },
+ {
+  "i": 33,
+  "rec": 3,
+  "frame": 49,
+  "ocr": "嗯：",
+  "zh_true": "嗯……",
+  "kind": "misread",
+  "ref_en": "Mm...",
+  "ref_en_ocr": "Mm..."
+ },
+ {
+  "i": 34,
+  "rec": 3,
+  "frame": 215,
+  "ocr": "(哈基煌，你已经输",
+  "zh_true": "(哈基煌，你已经输了！)",
+  "kind": "fragment",
+  "ref_en": "(Hachi-Blaze, you've already lost!)",
+  "ref_en_ocr": "(Hachi-Blaze, you've already lo—"
+ },
+ {
+  "i": 35,
+  "rec": 3,
+  "frame": 240,
+  "ocr": "我跟你拼了啊啊啊啊啊！",
+  "zh_true": "我跟你拼了啊啊啊啊啊！",
+  "kind": "clean",
+  "ref_en": "I'll fight you to the deaaaath!"
+ },
+ {
+  "i": 36,
+  "rec": 3,
+  "frame": 248,
+  "ocr": "这家伙！居然对背巴这么狼！",
+  "zh_true": "(这家伙！居然对自己这么狠！)",
+  "kind": "misread",
+  "ref_en": "(This one! To be that ruthless with herself!)",
+  "ref_en_ocr": "This one! So vicious to...!",
+  "note": "自己→背巴, 狠→狼; OCR text has no sensible reading for 背巴"
+ },
+ {
+  "i": 37,
+  "rec": 3,
+  "frame": 258,
+  "ocr": "小猫快过来罢！",
+  "zh_true": "小猫快过来罢！",
+  "kind": "clean",
+  "ref_en": "Come here, Kitty!"
+ },
+ {
+  "i": 38,
+  "rec": 3,
+  "frame": 281,
+  "ocr": "如我所料！",
+  "zh_true": "如我所料！",
+  "kind": "clean",
+  "ref_en": "Just as I expected!"
+ },
+ {
+  "i": 39,
+  "rec": 3,
+  "frame": 288,
+  "ocr": "星 你 以为贝趣身 汤 多就会 得到小猫的青睐吧？",
+  "zh_true": "煌，你一定以为只要身上汤汁多就会 得到小猫的青睐吧？",
+  "kind": "garbled",
+  "ref_en": "Blaze, you figured that if you were just covered in enough broth, Kitty would take a liking to you, right?",
+  "ref_en_ocr": "You thought having lots of soup on you would win Kitty's favor, right?"
+ },
+ {
+  "i": 40,
+  "rec": 3,
+  "frame": 291,
+  "ocr": "定以为風身 上汤汁多就会",
+  "zh_true": "煌，你一定以为只要身上汤汁多就会",
+  "kind": "garbled",
+  "ref_en": "...figured that being covered in enough broth would...",
+  "ref_en_ocr": "...surely thought that with lots of broth on you, you would..."
+ },
+ {
+  "i": 41,
+  "rec": 3,
+  "frame": 292,
+  "ocr": "猫的毒昧吧？",
+  "zh_true": "得到小猫的青睐吧？",
+  "kind": "garbled",
+  "ref_en": "...win Kitty's favor, right?",
+  "ref_en_ocr": "...the cat's ...?",
+  "note": "青睐→毒昧; OCR text alone is not translatable beyond 'the cat's'"
+ },
+ {
+  "i": 42,
+  "rec": 3,
+  "frame": 293,
+  "ocr": "煌， 你定以为贝硬身江汤汁多就会 得到小猫的青睐吧？",
+  "zh_true": "煌，你一定以为只要身上汤汁多就会 得到小猫的青睐吧？",
+  "kind": "garbled",
+  "ref_en": "Blaze, you figured that if you were just covered in enough broth, Kitty would take a liking to you, right?",
+  "ref_en_ocr": "Blaze, you must think having lots of broth on you will win Kitty's favor, right?"
+ },
+ {
+  "i": 43,
+  "rec": 3,
+  "frame": 300,
+  "ocr": "但是你搞構了一点我往是上倒的是菌站9",
+  "zh_true": "但是你搞错了一点，我往身上倒的是菌菇汤",
+  "kind": "garbled",
+  "ref_en": "But you got one thing wrong: what I poured on myself was mushroom soup.",
+  "ref_en_ocr": "But you got one thing wrong: what I poured on was..."
+ },
+ {
+  "i": 44,
+  "rec": 3,
+  "frame": 312,
+  "ocr": "而你，倒的是麻辣汤啊！",
+  "zh_true": "而你，倒的是麻辣汤啊！",
+  "kind": "clean",
+  "ref_en": "And you—you poured spicy soup!"
+ },
+ {
+  "i": 45,
+  "rec": 3,
+  "frame": 321,
+  "ocr": "小猫不能吃辣",
+  "zh_true": "小猫不能吃辣",
+  "kind": "clean",
+  "ref_en": "Kitty can't eat spicy food."
+ },
+ {
+  "i": 46,
+  "rec": 3,
+  "frame": 324,
+  "ocr": "也就是说",
+  "zh_true": "也就是说",
+  "kind": "clean",
+  "ref_en": "In other words..."
+ },
+ {
+  "i": 47,
+  "rec": 3,
+  "frame": 333,
+  "ocr": "浑身都是辣椒味的你 不可能再受到小猫的青睐了！",
+  "zh_true": "浑身都是辣椒味的你 不可能再受到小猫的青睐了！",
+  "kind": "clean",
+  "ref_en": "Reeking of chili like that, there's no way Kitty will ever favor you again!"
+ },
+ {
+  "i": 48,
+  "rec": 3,
+  "frame": 350,
+  "ocr": "胜负已分，小猫是属于我",
+  "zh_true": "胜负已分，小猫是属于我……",
+  "kind": "clean",
+  "ref_en": "The match is decided. Kitty belongs to me..."
+ },
+ {
+  "i": 49,
+  "rec": 3,
+  "frame": 357,
+  "ocr": "哎不是，我猫呢？",
+  "zh_true": "哎不是，我猫呢？",
+  "kind": "clean",
+  "ref_en": "Wait, hold on, where's my cat?"
+ },
+ {
+  "i": 50,
+  "rec": 3,
+  "frame": 364,
+  "ocr": "啊，迷迭香别这样，好摔哦",
+  "zh_true": "啊，迷迭香别这样，好痒哦……",
+  "kind": "misread",
+  "ref_en": "Ah, Rosmontis, stop that, it tickles...",
+  "ref_en_ocr": "Ah, Rosmontis, don't, I'll fall...",
+  "note": "痒→摔"
+ },
+ {
+  "i": 51,
+  "rec": 3,
+  "frame": 374,
+  "ocr": "为……为什么 怎么会这样",
+  "zh_true": "为……为什么 怎么会这样",
+  "kind": "clean",
+  "ref_en": "Wh... why? How could this happen?"
+ },
+ {
+  "i": 52,
+  "rec": 3,
+  "frame": 381,
+  "ocr": "难难道说",
+  "zh_true": "难——难道说",
+  "kind": "fragment",
+  "ref_en": "C-could it be...",
+  "ref_en_ocr": "C-could it be..."
+ },
+ {
+  "i": 53,
+  "rec": 3,
+  "frame": 383,
+  "ocr": "难道说起菌爽",
+  "zh_true": "难——难道说！比起菌菇汤",
+  "kind": "garbled",
+  "ref_en": "C-could it be! Rather than mushroom soup...",
+  "ref_en_ocr": "Could it be that, compared to mushroom..."
+ },
+ {
+  "i": 54,
+  "rec": 3,
+  "frame": 392,
+  "ocr": "小猫其实更喜欢香茄汤",
+  "zh_true": "小猫其实更喜欢番茄汤",
+  "kind": "misread",
+  "ref_en": "Kitty actually likes tomato soup better",
+  "ref_en_ocr": "Kitty actually prefers tomato soup",
+  "note": "香茄→番茄; second half of the line"
+ },
+ {
+  "i": 55,
+  "rec": 3,
+  "frame": 395,
+  "ocr": "难难道说！比起菌始汤 小猫其实更喜欢番茄汤吗？！",
+  "zh_true": "难——难道说！比起菌菇汤 小猫其实更喜欢番茄汤吗？！",
+  "kind": "misread",
+  "ref_en": "C-could it be! Kitty actually likes tomato soup better than mushroom soup?!",
+  "ref_en_ocr": "C-could it be! Kitty actually prefers tomato soup to mushroom soup?!",
+  "note": "菌菇→菌始"
+ },
+ {
+  "i": 56,
+  "rec": 3,
+  "frame": 408,
+  "ocr": "收手吧薄",
+  "zh_true": "收手吧博士，",
+  "kind": "fragment",
+  "ref_en": "Give it up, Doctor.",
+  "ref_en_ocr": "Give it up, Doc—",
+  "note": "博 read as 薄, line cut"
+ },
+ {
+  "i": 57,
+  "rec": 3,
+  "frame": 411,
+  "ocr": "荒上 一 个熟女只会是这种下场",
+  "zh_true": "爱上一个熟女只会是这种下场",
+  "kind": "misread",
+  "ref_en": "This is all that ever comes of falling for a mature woman.",
+  "ref_en_ocr": "This is the only way it ends with a mature woman.",
+  "note": "爱上→荒上"
+ },
+ {
+  "i": 58,
+  "rec": 3,
+  "frame": 418,
+  "ocr": "我怎么可能接受！",
+  "zh_true": "我怎么可能接受！",
+  "kind": "clean",
+  "ref_en": "How could I ever accept that!"
+ },
+ {
+  "i": 59,
+  "rec": 3,
+  "frame": 434,
+  "ocr": "笨蛋！！",
+  "zh_true": "笨蛋！！",
+  "kind": "clean",
+  "ref_en": "You idiot!!"
+ },
+ {
+  "i": 60,
+  "rec": 3,
+  "frame": 440,
+  "ocr": "比起和小猫贴贴！",
+  "zh_true": "比起和小猫贴贴！",
+  "kind": "clean",
+  "ref_en": "More than snuggling with Kitty!"
+ },
+ {
+  "i": 61,
+  "rec": 3,
+  "frame": 443,
+  "ocr": "我更在乎的只有你啊！",
+  "zh_true": "我更在乎的只有你啊！",
+  "kind": "clean",
+  "ref_en": "The only one I really care about is you!"
+ },
+ {
+  "i": 62,
+  "rec": 3,
+  "frame": 464,
+  "ocr": "啊我好像想起来了……",
+  "zh_true": "啊我好像想起来了……",
+  "kind": "clean",
+  "ref_en": "Ah, I think I remember now..."
+ },
+ {
+  "i": 63,
+  "rec": 3,
+  "frame": 479,
+  "ocr": "我全都想起来了 原来我们……是兄弟啊……",
+  "zh_true": "我全都想起来了 原来我们……是兄弟啊……",
+  "kind": "clean",
+  "ref_en": "I remember everything. So we... were brothers all along..."
+ },
+ {
+  "i": 64,
+  "rec": 3,
+  "frame": 497,
+  "ocr": "兄弟一",
+  "zh_true": "兄弟……",
+  "kind": "misread",
+  "ref_en": "Brother...",
+  "ref_en_ocr": "Brother—"
+ },
+ {
+  "i": 65,
+  "rec": 4,
+  "frame": 20,
+  "ocr": "味道不错 回头带回去给 阿米娅她们尝尝",
+  "zh_true": "味道不错 回头带回去给 阿米娅她们尝尝",
+  "kind": "clean",
+  "ref_en": "Tastes pretty good. I'll take some back for Amiya and the others to try."
+ },
+ {
+  "i": 66,
+  "rec": 4,
+  "frame": 25,
+  "ocr": "五分钟后",
+  "zh_true": "五分钟后",
+  "kind": "sign",
+  "ref_en": "Five minutes later"
+ },
+ {
+  "i": 67,
+  "rec": 4,
+  "frame": 40,
+  "ocr": "上个厕所先",
+  "zh_true": "上个厕所先",
+  "kind": "clean",
+  "ref_en": "Gonna hit the restroom first."
+ },
+ {
+  "i": 68,
+  "rec": 4,
+  "frame": 55,
+  "ocr": "早上好，博士",
+  "zh_true": "早上好，博士",
+  "kind": "clean",
+  "ref_en": "Good morning, Doctor."
+ },
+ {
+  "i": 69,
+  "rec": 4,
+  "frame": 80,
+  "ocr": "对不起，煌…",
+  "zh_true": "对不起，煌…",
+  "kind": "clean",
+  "ref_en": "I'm sorry, Blaze..."
+ },
+ {
+  "i": 70,
+  "rec": 4,
+  "frame": 84,
+  "ocr": "你明明都跟了我 这么多年",
+  "zh_true": "你明明都跟了我 这么多年",
+  "kind": "clean",
+  "ref_en": "You've been with me all these years,"
+ },
+ {
+  "i": 71,
+  "rec": 4,
+  "frame": 90,
+  "ocr": "我都没注意到你是男生",
+  "zh_true": "我都没注意到你是男生",
+  "kind": "clean",
+  "ref_en": "and I never noticed you were a guy."
+ },
+ {
+  "i": 72,
+  "rec": 4,
+  "frame": 96,
+  "ocr": "咦？俺是女生啊",
+  "zh_true": "咦？俺是女生啊",
+  "kind": "clean",
+  "ref_en": "Huh? But I'm a girl.",
+  "note": "俺 = rustic 'I'"
+ },
+ {
+  "i": 73,
+  "rec": 4,
+  "frame": 101,
+  "ocr": "还有这个小水池要怎么用呀？",
+  "zh_true": "还有这个小水池要怎么用呀？",
+  "kind": "clean",
+  "ref_en": "Also, how do you use this little basin?",
+  "note": "小水池 = the urinal, seen naively"
+ },
+ {
+  "i": 74,
+  "rec": 4,
+  "frame": 106,
+  "ocr": "等等 那你为什么来这里？",
+  "zh_true": "等等 那你为什么来这里？",
+  "kind": "clean",
+  "ref_en": "Hold on, then why are you in here?"
+ },
+ {
+  "i": 75,
+  "rec": 4,
+  "frame": 112,
+  "ocr": "俺听说跟博士关系好的干员 都会陪博士上厕所",
+  "zh_true": "俺听说跟博士关系好的干员 都会陪博士上厕所",
+  "kind": "clean",
+  "ref_en": "I heard operators who are close with the Doctor all go to the restroom with him."
+ },
+ {
+  "i": 76,
+  "rec": 4,
+  "frame": 125,
+  "ocr": "之前博士不就拉着很多干员上厕所嘛",
+  "zh_true": "之前博士不就拉着很多干员上厕所嘛",
+  "kind": "clean",
+  "ref_en": "Didn't the Doctor drag lots of operators to the restroom before?"
+ },
+ {
+  "i": 77,
+  "rec": 4,
+  "frame": 130,
+  "ocr": "呢煌你误会了",
+  "zh_true": "呃……煌你误会了",
+  "kind": "misread",
+  "ref_en": "Uh... Blaze, you've got it wrong.",
+  "ref_en_ocr": "Blaze, you've got it wrong.",
+  "note": "呃→呢"
+ },
+ {
+  "i": 78,
+  "rec": 4,
+  "frame": 136,
+  "ocr": "因为他们都是我的好兄弟 所以才一起",
+  "zh_true": "因为他们都是我的好兄弟 所以才一起",
+  "kind": "clean",
+  "ref_en": "They're all my good bros, that's why we go together."
+ },
+ {
+  "i": 79,
+  "rec": 4,
+  "frame": 144,
+  "ocr": "俺懂了， 那咱们也来做好兄弟吧！",
+  "zh_true": "俺懂了， 那咱们也来做好兄弟吧！",
+  "kind": "clean",
+  "ref_en": "Got it! Then let's be good bros too!"
+ },
+ {
+  "i": 80,
+  "rec": 4,
+  "frame": 153,
+  "ocr": "三分钟后 办公室",
+  "zh_true": "三分钟后 办公室",
+  "kind": "sign",
+  "ref_en": "Three minutes later — Office"
+ },
+ {
+  "i": 81,
+  "rec": 4,
+  "frame": 157,
+  "ocr": "这在我们炎国叫“义结金兰”",
+  "zh_true": "这在我们炎国叫“义结金兰”",
+  "kind": "clean",
+  "ref_en": "Back home in Yan, we call this \"swearing brotherhood.\""
+ },
+ {
+  "i": 82,
+  "rec": 4,
+  "frame": 162,
+  "ocr": "喝滴血酒结为兄弟",
+  "zh_true": "喝滴血酒结为兄弟",
+  "kind": "clean",
+  "ref_en": "You drink wine with a drop of blood in it and become sworn brothers."
+ },
+ {
+  "i": 83,
+  "rec": 4,
+  "frame": 166,
+  "ocr": "嚯，有点意思",
+  "zh_true": "嚯，有点意思",
+  "kind": "clean",
+  "ref_en": "Oh? Interesting."
+ },
+ {
+  "i": 84,
+  "rec": 4,
+  "frame": 170,
+  "ocr": "轮到我了！",
+  "zh_true": "轮到我了！",
+  "kind": "clean",
+  "ref_en": "My turn!"
+ },
+ {
+  "i": 85,
+  "rec": 4,
+  "frame": 181,
+  "ocr": "桃桃，你昨天晚上有听见什么动静吗？",
+  "zh_true": "桃桃，你昨天晚上有听见什么动静吗？",
+  "kind": "clean",
+  "ref_en": "Myrtle, did you hear anything last night?",
+  "note": "桃桃 = pet name, presumably 桃金娘 (Myrtle); 'Taotao' accepted"
+ },
+ {
+  "i": 86,
+  "rec": 4,
+  "frame": 187,
+  "ocr": "没有呀，我昨晚很早就睡了",
+  "zh_true": "没有呀，我昨晚很早就睡了",
+  "kind": "clean",
+  "ref_en": "No, I went to bed really early last night."
+ },
+ {
+  "i": 87,
+  "rec": 4,
+  "frame": 192,
+  "ocr": "唔啊啊！",
+  "zh_true": "唔啊啊！",
+  "kind": "clean",
+  "ref_en": "Uwaaah!"
+ },
+ {
+  "i": 88,
+  "rec": 4,
+  "frame": 199,
+  "ocr": "刚才那是",
+  "zh_true": "刚才那是……",
+  "kind": "clean",
+  "ref_en": "What was that just now..."
+ },
+ {
+  "i": 89,
+  "rec": 4,
+  "frame": 199,
+  "ocr": "唔--",
+  "zh_true": "唔……",
+  "kind": "clean",
+  "ref_en": "Mmgh..."
+ },
+ {
+  "i": 90,
+  "rec": 4,
+  "frame": 216,
+  "ocr": "博士！ 博士！",
+  "zh_true": "博士！ 博士！",
+  "kind": "clean",
+  "ref_en": "Doctor! Doctor!"
+ },
+ {
+  "i": 91,
+  "rec": 4,
+  "frame": 225,
+  "ocr": "啊 新学的源石技艺还不是太熟练 控制不好血液",
+  "zh_true": "啊 新学的源石技艺还不是太熟练 控制不好血液",
+  "kind": "clean",
+  "ref_en": "Ah... I'm still not used to the Originium Arts I just learned. I can't control the blood well."
+ },
+ {
+  "i": 92,
+  "rec": 4,
+  "frame": 235,
+  "ocr": "煌小姐！来得正好！ 快把博士弄出来！",
+  "zh_true": "煌小姐！来得正好！ 快把博士弄出来！",
+  "kind": "clean",
+  "ref_en": "Miss Blaze! Perfect timing! Get the Doctor out of there, quick!"
+ },
+ {
+  "i": 93,
+  "rec": 4,
+  "frame": 243,
+  "ocr": "博士我来救你",
+  "zh_true": "博士我来救你",
+  "kind": "clean",
+  "ref_en": "Doctor, I'm coming to save you!"
+ },
+ {
+  "i": 94,
+  "rec": 4,
+  "frame": 244,
+  "ocr": "博士我来救你 坚持住啊啊啊！",
+  "zh_true": "博士我来救你 坚持住啊啊啊！",
+  "kind": "clean",
+  "ref_en": "Doctor, I'm coming to save you! Hang in theeere!"
+ },
+ {
+  "i": 95,
+  "rec": 4,
+  "frame": 259,
+  "ocr": "煌小姐， 请赶快把博士送往医疗室",
+  "zh_true": "煌小姐， 请赶快把博士送往医疗室",
+  "kind": "clean",
+  "ref_en": "Miss Blaze, please get the Doctor to the medical room right away."
+ },
+ {
+  "i": 96,
+  "rec": 4,
+  "frame": 264,
+  "ocr": "没问题！",
+  "zh_true": "没问题！",
+  "kind": "clean",
+  "ref_en": "No problem!"
+ },
+ {
+  "i": 97,
+  "rec": 4,
+  "frame": 269,
+  "ocr": "呜鸣，博士你别似了啊",
+  "zh_true": "呜呜，博士你别似了啊",
+  "kind": "misread",
+  "ref_en": "Waaah, Doctor, don't die on me!",
+  "ref_en_ocr": "Waaah, Doctor, don't die on me!",
+  "note": "鸣 for 呜; 似了 = slang for 死了"
+ },
+ {
+  "i": 98,
+  "rec": 4,
+  "frame": 276,
+  "ocr": "煌带着博士向医务室跑去……",
+  "zh_true": "煌带着博士向医务室跑去……",
+  "kind": "sign",
+  "ref_en": "Blaze ran off toward the infirmary carrying the Doctor..."
+ },
+ {
+  "i": 99,
+  "rec": 4,
+  "frame": 281,
+  "ocr": "呜鸣鸣 博士不会出事吧",
+  "zh_true": "呜呜呜 博士不会出事吧",
+  "kind": "misread",
+  "ref_en": "*sob* The Doctor's going to be okay, right?",
+  "ref_en_ocr": "*sob* The Doctor's going to be okay, right?",
+  "note": "鸣 for 呜"
+ },
+ {
+  "i": 100,
+  "rec": 4,
+  "frame": 286,
+  "ocr": "应该不会吧",
+  "zh_true": "应该不会吧",
+  "kind": "clean",
+  "ref_en": "Probably."
+ },
+ {
+  "i": 101,
+  "rec": 4,
+  "frame": 289,
+  "ocr": "我听说博士去年在伦蒂尼姆 被城防炮炸了好几下都毫发无伤",
+  "zh_true": "我听说博士去年在伦蒂尼姆 被城防炮炸了好几下都毫发无伤",
+  "kind": "clean",
+  "ref_en": "I heard the Doctor got hit by the city defense guns in Londinium several times last year and came out without a scratch."
+ },
+ {
+  "i": 102,
+  "rec": 4,
+  "frame": 298,
+  "ocr": "欸？真的假的 谁说的？",
+  "zh_true": "欸？真的假的 谁说的？",
+  "kind": "clean",
+  "ref_en": "Huh? Seriously? Who said that?"
+ },
+ {
+  "i": 103,
+  "rec": 4,
+  "frame": 302,
+  "ocr": "好像是一位红头发的干员",
+  "zh_true": "好像是一位红头发的干员",
+  "kind": "clean",
+  "ref_en": "Some red-haired operator, I think."
+ },
+ {
+  "i": 104,
+  "rec": 4,
+  "frame": 309,
+  "ocr": "哎呀！",
+  "zh_true": "哎呀！",
+  "kind": "clean",
+  "ref_en": "Whoa!"
+ },
+ {
+  "i": 105,
+  "rec": 4,
+  "frame": 311,
+  "ocr": "没事吧！你怎么突然摔倒了？",
+  "zh_true": "没事吧！你怎么突然摔倒了？",
+  "kind": "clean",
+  "ref_en": "Are you okay?! Why'd you suddenly fall over?"
+ },
+ {
+  "i": 106,
+  "rec": 4,
+  "frame": 323,
+  "ocr": "艾丽妮小姐！ 为什么会睡在这里！",
+  "zh_true": "艾丽妮小姐！ 为什么会睡在这里！",
+  "kind": "clean",
+  "ref_en": "Miss Irene! Why are you sleeping here?!"
+ },
+ {
+  "i": 107,
+  "rec": 4,
+  "frame": 329,
+  "ocr": "另一边",
+  "zh_true": "另一边",
+  "kind": "sign",
+  "ref_en": "Meanwhile"
+ },
+ {
+  "i": 108,
+  "rec": 4,
+  "frame": 335,
+  "ocr": "站住，大猫",
+  "zh_true": "站住，大猫",
+  "kind": "clean",
+  "ref_en": "Stop right there, big cat."
+ },
+ {
+  "i": 109,
+  "rec": 4,
+  "frame": 346,
+  "ocr": "博士这是晕倒了？ 不妨由我们来送去医务室吧",
+  "zh_true": "博士这是晕倒了？ 不妨由我们来送去医务室吧",
+  "kind": "clean",
+  "ref_en": "The Doctor's passed out? Why not let us take him to the infirmary?"
+ },
+ {
+  "i": 110,
+  "rec": 4,
+  "frame": 352,
+  "ocr": "毕竟博士可是我们的好兄弟",
+  "zh_true": "毕竟博士可是我们的好兄弟",
+  "kind": "clean",
+  "ref_en": "After all, the Doctor is our good bro."
+ },
+ {
+  "i": 111,
+  "rec": 4,
+  "frame": 361,
+  "ocr": "博士已经跟我说好 要做一辈子兄弟了",
+  "zh_true": "博士已经跟我说好 要做一辈子兄弟了",
+  "kind": "clean",
+  "ref_en": "The Doctor already promised me we'd be brothers for life."
+ },
+ {
+  "i": 112,
+  "rec": 4,
+  "frame": 372,
+  "ocr": "辈子？ 辈子？",
+  "zh_true": "一辈子？！ 一辈子？！",
+  "kind": "misread",
+  "ref_en": "For life?! For life?!",
+  "ref_en_ocr": "...life? ...life?",
+  "note": "leading 一 and ！ lost"
+ },
+ {
+  "i": 113,
+  "rec": 4,
+  "frame": 383,
+  "ocr": "老银，看来是来者不善啊",
+  "zh_true": "老银，看来是来者不善啊",
+  "kind": "clean",
+  "ref_en": "Old Silver, looks like this one's not here to play nice.",
+  "note": "老银 = nickname for 银辉"
+ },
+ {
+  "i": 114,
+  "rec": 4,
+  "frame": 394,
+  "ocr": "大猫，你越界了， 那是我们的猎物！ 赶紧还给我们",
+  "zh_true": "大猫，你越界了， 那是我们的猎物！ 赶紧还给我们",
+  "kind": "clean",
+  "ref_en": "Big cat, you've crossed the line. That's our prey! Hand him over, now."
+ },
+ {
+  "i": 115,
+  "rec": 4,
+  "frame": 408,
+  "ocr": "否则别怪我们不客气！",
+  "zh_true": "否则别怪我们不客气！",
+  "kind": "clean",
+  "ref_en": "Or don't blame us for getting rough!"
+ },
+ {
+  "i": 116,
+  "rec": 4,
+  "frame": 416,
+  "ocr": "嚯，真是高高在上啊",
+  "zh_true": "嚯，真是高高在上啊",
+  "kind": "clean",
+  "ref_en": "Oh? Awfully high and mighty, aren't you."
+ },
+ {
+  "i": 117,
+  "rec": 4,
+  "frame": 423,
+  "ocr": "不要小看俺和博士间的羁绊啊！",
+  "zh_true": "不要小看俺和博士间的羁绊啊！",
+  "kind": "clean",
+  "ref_en": "Don't underestimate the bond between me and the Doctor!"
+ },
+ {
+  "i": 118,
+  "rec": 4,
+  "frame": 502,
+  "ocr": "烛煌VS棘刺&银辉",
+  "zh_true": "烛煌VS棘刺&银辉",
+  "kind": "sign",
+  "ref_en": "Blaze the Igniting Spark VS Thorns & Yinhui",
+  "note": "烛煌 = Blaze the Igniting Spark (Blaze alter); 银辉: official EN name not known to me, 'Yinhui'/'Silver Radiance' accepted"
+ },
+ {
+  "i": 119,
+  "rec": 4,
+  "frame": 507,
+  "ocr": "获胜者：",
+  "zh_true": "获胜者：",
+  "kind": "sign",
+  "ref_en": "Winner:"
+ },
+ {
+  "i": 120,
+  "rec": 4,
+  "frame": 511,
+  "ocr": "获胜者： 斯卡蒂",
+  "zh_true": "获胜者： 斯卡蒂",
+  "kind": "sign",
+  "ref_en": "Winner: Skadi"
+ },
+ {
+  "i": 121,
+  "rec": 4,
+  "frame": 516,
+  "ocr": "灌注我",
+  "zh_true": "灌注我 (谢谢喵)",
+  "kind": "sign",
+  "ref_en": "Feed me",
+  "note": "Bilibili outro meme: 灌注 = shower the uploader with likes/coins; literal 'pour into me' gets partial credit"
+ },
+ {
+  "i": 122,
+  "rec": 5,
+  "frame": 20,
+  "ocr": "蒂蒂，现在是什么情况？",
+  "zh_true": "蒂蒂，现在是什么情况？",
+  "kind": "clean",
+  "ref_en": "Skadi, what's going on here?",
+  "note": "蒂蒂 = pet name for Skadi; 'Didi' accepted"
+ },
+ {
+  "i": 123,
+  "rec": 5,
+  "frame": 26,
+  "ocr": "需要禁足一天，期间就由我来监督",
+  "zh_true": "凯尔希医生说鉴于博士之前的行为 需要禁足一天，期间就由我来监督",
+  "kind": "fragment",
+  "ref_en": "...must be grounded for a day, and I'll be supervising in the meantime.",
+  "ref_en_ocr": "Must be grounded for a day; I'll supervise during that time."
+ },
+ {
+  "i": 124,
+  "rec": 5,
+  "frame": 32,
+  "ocr": "凯尔希医生说鉴于博士之前的行为 需要禁足一天，期间就由我来监督",
+  "zh_true": "凯尔希医生说鉴于博士之前的行为 需要禁足一天，期间就由我来监督",
+  "kind": "clean",
+  "ref_en": "Dr. Kal'tsit says that given your earlier behaviour, Doctor, you're grounded for a day, and I'll be supervising in the meantime."
+ },
+ {
+  "i": 125,
+  "rec": 5,
+  "frame": 38,
+  "ocr": "啊~原来是这样",
+  "zh_true": "啊~原来是这样",
+  "kind": "clean",
+  "ref_en": "Ah~ so that's how it is."
+ },
+ {
+  "i": 126,
+  "rec": 5,
+  "frame": 43,
+  "ocr": "那我不打扰，我走了哈",
+  "zh_true": "那我不打扰，我走了哈",
+  "kind": "clean",
+  "ref_en": "Then I won't bother you. I'll be off, 'kay?"
+ },
+ {
+  "i": 127,
+  "rec": 5,
+  "frame": 65,
+  "ocr": "蒂蒂，这这是何意啊？",
+  "zh_true": "蒂蒂，这这是何意啊？",
+  "kind": "clean",
+  "ref_en": "Skadi, wh-what's the meaning of this?"
+ },
+ {
+  "i": 128,
+  "rec": 5,
+  "frame": 73,
+  "ocr": "抱歉博士，这次队长也有吩咐 叫我看好博士",
+  "zh_true": "抱歉博士，这次队长也有吩咐 叫我看好博士",
+  "kind": "clean",
+  "ref_en": "Sorry, Doctor. This time the captain also gave orders, told me to keep a close eye on you."
+ },
+ {
+  "i": 129,
+  "rec": 5,
+  "frame": 88,
+  "ocr": "那这样吧，我问一个关于海洋的问题， 如果你答不出来就放我出去",
+  "zh_true": "那这样吧，我问一个关于海洋的问题， 如果你答不出来就放我出去",
+  "kind": "clean",
+  "ref_en": "How about this: I'll ask a question about the ocean, and if you can't answer it, you let me out."
+ },
+ {
+  "i": 130,
+  "rec": 5,
+  "frame": 100,
+  "ocr": "哈，尽管问吧， 博士，虽然我可能在其他领域不如您",
+  "zh_true": "哈，尽管问吧， 博士，虽然我可能在其他领域不如您",
+  "kind": "fragment",
+  "ref_en": "Hah, ask away, Doctor. I may not be your equal in other fields,",
+  "ref_en_ocr": "Hah, ask away, Doctor. I may not be your equal in other fields..."
+ },
+ {
+  "i": 131,
+  "rec": 5,
+  "frame": 101,
+  "ocr": "哈，尽管问吧， 博士，虽然我可能在其他领域不如您， 但是作为一个阿戈尔，我对大海的认知可不比您少",
+  "zh_true": "哈，尽管问吧， 博士，虽然我可能在其他领域不如您， 但是作为一个阿戈尔，我对大海的认知可不比您少",
+  "kind": "clean",
+  "ref_en": "Hah, ask away, Doctor. I may not be your equal in other fields, but as an Aegir, I know the sea no less than you do."
+ },
+ {
+  "i": 132,
+  "rec": 5,
+  "frame": 114,
+  "ocr": "那好，请听题",
+  "zh_true": "那好，请听题",
+  "kind": "clean",
+  "ref_en": "All right, here's the question."
+ },
+ {
+  "i": 133,
+  "rec": 5,
+  "frame": 119,
+  "ocr": "世界上是先有鲸鱼还是先有鲸鱼蛋？",
+  "zh_true": "世界上是先有鲸鱼还是先有鲸鱼蛋？",
+  "kind": "clean",
+  "ref_en": "Which came first, the whale or the whale egg?"
+ },
+ {
+  "i": 134,
+  "rec": 5,
+  "frame": 200,
+  "ocr": "趁没人的时候混进来了， 这里就是罗德岛的后厨吗？",
+  "zh_true": "趁没人的时候混进来了， 这里就是罗德岛的后厨吗？",
+  "kind": "clean",
+  "ref_en": "Slipped in while nobody was around. So this is Rhodes Island's kitchen?"
+ },
+ {
+  "i": 135,
+  "rec": 5,
+  "frame": 212,
+  "ocr": "我现在还太弱小了， 得想个别的办法打败罗德岛上的家伙",
+  "zh_true": "我现在还太弱小了， 得想个别的办法打败罗德岛上的家伙",
+  "kind": "clean",
+  "ref_en": "I'm still too weak right now. I need another way to beat the people on Rhodes Island."
+ },
+ {
+  "i": 136,
+  "rec": 5,
+  "frame": 220,
+  "ocr": "你好，有人吗？ 两份炒饭谢谢！",
+  "zh_true": "你好，有人吗？ 两份炒饭谢谢！",
+  "kind": "clean",
+  "ref_en": "Hello, anyone there? Two fried rice, please!"
+ },
+ {
+  "i": 137,
+  "rec": 5,
+  "frame": 227,
+  "ocr": "桀桀桀！ 我想到了一个好主意",
+  "zh_true": "桀桀桀！ 我想到了一个好主意",
+  "kind": "clean",
+  "ref_en": "Kekeke! I've got a great idea."
+ },
+ {
+  "i": 138,
+  "rec": 5,
+  "frame": 244,
+  "ocr": "为了给同胞报仇， 一点小小的牺牲不算什么",
+  "zh_true": "为了给同胞报仇， 一点小小的牺牲不算什么",
+  "kind": "clean",
+  "ref_en": "To avenge my kin, a small sacrifice is nothing."
+ },
+ {
+  "i": 139,
+  "rec": 5,
+  "frame": 254,
+  "ocr": "桀桀桀， 既然打不过你们，那就把你们同化吧！",
+  "zh_true": "桀桀桀， 既然打不过你们，那就把你们同化吧！",
+  "kind": "clean",
+  "ref_en": "Kekeke, if I can't beat you, I'll just assimilate you!"
+ },
+ {
+  "i": 140,
+  "rec": 5,
+  "frame": 264,
+  "ocr": "嘿咻嘿咻！",
+  "zh_true": "嘿咻嘿咻！",
+  "kind": "clean",
+  "ref_en": "Heave-ho, heave-ho!"
+ },
+ {
+  "i": 141,
+  "rec": 5,
+  "frame": 276,
+  "ocr": "完美！",
+  "zh_true": "完美！",
+  "kind": "clean",
+  "ref_en": "Perfect!"
+ },
+ {
+  "i": 142,
+  "rec": 5,
+  "frame": 292,
+  "ocr": "啊",
+  "zh_true": "啊~上菜了",
+  "kind": "fragment",
+  "ref_en": "Ah~ Food's up.",
+  "ref_en_ocr": "Ah"
+ },
+ {
+  "i": 143,
+  "rec": 5,
+  "frame": 293,
+  "ocr": "啊~上菜了",
+  "zh_true": "啊~上菜了",
+  "kind": "clean",
+  "ref_en": "Ah~ Food's up."
+ },
+ {
+  "i": 144,
+  "rec": 5,
+  "frame": 299,
+  "ocr": "桀桀桀！ 快点吃完变成我的同胞吧！",
+  "zh_true": "桀桀桀！ 快点吃完变成我的同胞吧！",
+  "kind": "clean",
+  "ref_en": "Kekeke! Hurry up, eat it all and become my kin!"
+ },
+ {
+  "i": 145,
+  "rec": 5,
+  "frame": 310,
+  "ocr": "让我看看同化得怎么样",
+  "zh_true": "让我看看同化得怎么样",
+  "kind": "clean",
+  "ref_en": "Let's see how the assimilation is going."
+ },
+ {
+  "i": 146,
+  "rec": 5,
+  "frame": 317,
+  "ocr": "取餐口",
+  "zh_true": "取餐口",
+  "kind": "sign",
+  "ref_en": "Food pickup"
+ },
+ {
+  "i": 147,
+  "rec": 5,
+  "frame": 322,
+  "ocr": "哇~今天的菜格外好吃呢",
+  "zh_true": "哇~今天的菜格外好吃呢",
+  "kind": "clean",
+  "ref_en": "Wow~ Today's food is especially tasty."
+ },
+ {
+  "i": 148,
+  "rec": 5,
+  "frame": 328,
+  "ocr": "确实",
+  "zh_true": "确实",
+  "kind": "clean",
+  "ref_en": "It really is."
+ },
+ {
+  "i": 149,
+  "rec": 5,
+  "frame": 333,
+  "ocr": "味道有点像你耶，海沫！",
+  "zh_true": "味道有点像你耶，海沫！",
+  "kind": "clean",
+  "ref_en": "It tastes a bit like you, Highmore!",
+  "note": "海沫 = Highmore"
+ },
+ {
+  "i": 150,
+  "rec": 5,
+  "frame": 339,
+  "ocr": "不…不要说这么恐怖的话！",
+  "zh_true": "不…不要说这么恐怖的话！",
+  "kind": "clean",
+  "ref_en": "D-don't say such scary things!"
+ },
+ {
+  "i": 151,
+  "rec": 5,
+  "frame": 344,
+  "ocr": "参你耶，海沫！",
+  "zh_true": "味道有点像你耶，海沫！",
+  "kind": "fragment",
+  "ref_en": "It tastes a bit like you, Highmore!",
+  "ref_en_ocr": "...you, Highmore!",
+  "note": "fading line; 像 read as 参"
+ },
+ {
+  "i": 152,
+  "rec": 5,
+  "frame": 346,
+  "ocr": "怎么会这样？！",
+  "zh_true": "怎么会这样？！",
+  "kind": "clean",
+  "ref_en": "How can this be?!"
+ },
+ {
+  "i": 153,
+  "rec": 5,
+  "frame": 351,
+  "ocr": "难！难到说！",
+  "zh_true": "难！难到说！",
+  "kind": "clean",
+  "ref_en": "C... could it be!",
+  "note": "caption itself writes 难到说 for 难道说"
+ },
+ {
+  "i": 154,
+  "rec": 5,
+  "frame": 355,
+  "ocr": "陆地上的人已经克服海嗣细胞了？！",
+  "zh_true": "陆地上的人已经克服海嗣细胞了？！",
+  "kind": "clean",
+  "ref_en": "The land-dwellers have already overcome Seaborn cells?!"
+ },
+ {
+  "i": 155,
+  "rec": 5,
+  "frame": 373,
+  "ocr": "斯卡蒂，你的任务完成得怎么样？",
+  "zh_true": "斯卡蒂，你的任务完成得怎么样？",
+  "kind": "clean",
+  "ref_en": "Skadi, how's your mission going?"
+ },
+ {
+  "i": 156,
+  "rec": 5,
+  "frame": 381,
+  "ocr": "溥士人呢？",
+  "zh_true": "博士人呢？",
+  "kind": "misread",
+  "ref_en": "Where's the Doctor?",
+  "ref_en_ocr": "Where's the Doctor?",
+  "note": "博→溥"
+ },
+ {
+  "i": 157,
+  "rec": 5,
+  "frame": 389,
+  "ocr": "队长，世界上是先有鲸鱼还是先有鲸鱼蛋啊？",
+  "zh_true": "队长，世界上是先有鲸鱼还是先有鲸鱼蛋啊？",
+  "kind": "clean",
+  "ref_en": "Captain, which came first, the whale or the whale egg?"
+ },
+ {
+  "i": 158,
+  "rec": 5,
+  "frame": 394,
+  "ocr": "鲸鱼不生立",
+  "zh_true": "鲸鱼不生蛋",
+  "kind": "misread",
+  "ref_en": "Whales don't lay eggs.",
+  "ref_en_ocr": "Whales don't give birth to...",
+  "note": "蛋→立"
+ },
+ {
+  "i": 159,
+  "rec": 5,
+  "frame": 402,
+  "ocr": "还有，你不是说能挡住源石虫的吗？",
+  "zh_true": "还有，你不是说能挡住源石虫的吗？",
+  "kind": "clean",
+  "ref_en": "Also, didn't you say you could hold off the Originium slugs?"
+ },
+ {
+  "i": 160,
+  "rec": 5,
+  "frame": 410,
+  "ocr": "你退步了，斯卡蒂",
+  "zh_true": "你退步了，斯卡蒂",
+  "kind": "clean",
+  "ref_en": "You've gotten rusty, Skadi."
+ },
+ {
+  "i": 161,
+  "rec": 5,
+  "frame": 420,
+  "ocr": "嗯对，我到楼下了",
+  "zh_true": "嗯对，我到楼下了",
+  "kind": "clean",
+  "ref_en": "Mm, yeah, I'm downstairs."
+ },
+ {
+  "i": 162,
+  "rec": 5,
+  "frame": 431,
+  "ocr": "好的，我放一楼货架了， 记得来拿哦",
+  "zh_true": "好的，我放一楼货架了， 记得来拿哦",
+  "kind": "clean",
+  "ref_en": "Okay, I've left it on the first-floor shelf. Don't forget to come get it!"
+ },
+ {
+  "i": 163,
+  "rec": 5,
+  "frame": 447,
+  "ocr": "这是什么?好像是吃的！",
+  "zh_true": "这是什么?好像是吃的！",
+  "kind": "clean",
+  "ref_en": "What's this? Looks like food!"
+ },
+ {
+  "i": 164,
+  "rec": 5,
+  "frame": 455,
+  "ocr": "来这里后还没有补充过体力呢！ 太幸运了！",
+  "zh_true": "来这里后还没有补充过体力呢！ 太幸运了！",
+  "kind": "clean",
+  "ref_en": "I haven't replenished my strength since I got here! What luck!"
+ },
+ {
+  "i": 165,
+  "rec": 5,
+  "frame": 493,
+  "ocr": "我外卖呢？",
+  "zh_true": "我外卖呢？",
+  "kind": "clean",
+  "ref_en": "Where's my delivery?"
+ },
+ {
+  "i": 166,
+  "rec": 5,
+  "frame": 500,
+  "ocr": "灌注我 谢谢喵",
+  "zh_true": "灌注我 谢谢喵",
+  "kind": "sign",
+  "ref_en": "Feed me, thanks meow",
+  "note": "Bilibili outro meme: 灌注 = shower the uploader with likes/coins"
+ }
+]

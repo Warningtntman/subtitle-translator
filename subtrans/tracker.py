@@ -92,6 +92,7 @@ class Track:
     trim: tuple[float, float] | None = None  # TextBox.trim at that time (danmaku cut off a caption)
     glyph: float | None = None
     raw_text: str | None = None
+    min_conf: float | None = None
     history: deque = field(default_factory=lambda: deque(maxlen=12))  # (t, cx, cy, w, trimmed)
     vx: float = 0.0
     moving: bool = False
@@ -195,6 +196,7 @@ class Tracker:
                     b.rec_score = tr.rec_score
                     b.flags.add("reused")
                     b.raw_text = tr.raw_text
+                    b.min_conf = tr.min_conf
                     if tr.trim:  # same pixels, so the same part of the box is the caption
                         b.apply_trim(*tr.trim)
                         if tr.glyph:
@@ -220,6 +222,7 @@ class Tracker:
                 tr.rec_score = b.rec_score
                 tr.rec_hash = int(b.features.get("hash", 0))
                 tr.trim, tr.glyph, tr.raw_text = b.trim, b.features.get("glyph"), b.raw_text
+                tr.min_conf = b.min_conf
             tr.history.append((t, b.cx, b.cy, b.w, b.trim is not None))
 
         self._detect_motion(boxes, t)

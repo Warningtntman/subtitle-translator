@@ -4,6 +4,7 @@ optionally narrowed to the locked subtitle band. All rects are physical pixels,
 from __future__ import annotations
 
 import logging
+import time
 
 import cv2
 import numpy as np
@@ -28,11 +29,13 @@ class Capturer:
     thread-bound: create and use in one thread."""
 
     DX_MAX_ERRORS = 3
+    MONITOR_REFRESH_S = 10.0  # mss reads the monitor layout once: look again this often
 
     def __init__(self, method: str = "mss") -> None:
         import mss
 
         self._sct = mss.MSS()
+        self._sct_t = time.monotonic()
         self._hwnd: int | None = None
         self._hwnd_title: str = ""
         self.method = method
@@ -42,44 +45,66 @@ class Capturer:
 
     @property
     def monitors(self) -> list[dict]:
+        return self._fresh_monitors()
+
+    def _fresh_monitors(self) -> list[dict]:
+        """The monitor layout, read again every few seconds (a resolution change or a monitor
+        plugged in or out while running)."""
+        now = time.monotonic()
+        if now - self._sct_t >= self.MONITOR_REFRESH_S:
+            self._sct_t = now
+            try:
+                import mss
+
+                old, self._sct = self._sct, mss.MSS()
+                old.close()
+            except Exception as e:  # noqa: BLE001 - keep the old layout
+                log.warning("could not re-read the monitor layout: %s", e)
         return self._sct.monitors
 
     def monitor_rect(self, index: int) -> Rect:
-        mons = self._sct.monitors
+        mons = self._fresh_monitors()
         m = mons[index] if 0 <= index < len(mons) else mons[1]
         return m["left"], m["top"], m["width"], m["height"]
 
     def source_rect(self, cfg: CaptureCfg) -> tuple[Rect | None, str]:
         """Rect of the configured capture source, plus a short description."""
         if cfg.source == "window" and cfg.window_title:
-            if self._hwnd is None or self._hwnd_title != cfg.window_title or win32.window_rect(self._hwnd) is None:
+            # Keep the window once found: its title changes with the page (the next video), so it is
+            # only looked up by title again when that window is gone.
+            if self._hwnd is None or self._hwnd_title != cfg.window_title or not win32.is_window(self._hwnd):
                 self._hwnd = win32.find_window(cfg.window_title)
                 self._hwnd_title = cfg.window_title
             if self._hwnd is not None:
                 r = win32.window_rect(self._hwnd)
                 if r is not None:
                     return r, f"window '{cfg.window_title}'"
+                return None, f"window '{cfg.window_title}' is minimised"
             return None, f"window '{cfg.window_title}' not found"
         if cfg.source == "region" and cfg.region and len(cfg.region) == 4:
             return tuple(int(v) for v in cfg.region), "region"
         return self.monitor_rect(cfg.monitor), f"monitor {cfg.monitor}"
 
-    def capture_rect(self, cfg: CaptureCfg, lock: LockCfg, locked: bool) -> tuple[Rect | None, Rect | None, str]:
-        """(rect to grab, rect of the unlocked source, description)."""
+    def capture_rect(self, cfg: CaptureCfg, lock: LockCfg,
+                     locked: bool) -> tuple[Rect | None, Rect | None, str, bool]:
+        """(rect to grab, rect of the unlocked source, description, whether the lock applies).
+        A locked band that no longer fits the source (window resized, monitor gone) doesn't apply:
+        the whole source is scanned the normal way until it fits again or is unlocked."""
         src, desc = self.source_rect(cfg)
         if src is None:
-            return None, None, desc
+            return None, None, desc, False
         if locked and lock.locked_rect:
             l, t, w, h = lock.locked_rect
             if lock.locked_relative_to_window and cfg.source == "window":
                 l, t = l + src[0], t + src[1]
             r = clip_rect((l, t, w, h), src if cfg.source == "window" else self._virtual_screen())
             if r is not None:
-                return r, src, desc + " (locked)"
-        return src, src, desc
+                return r, src, desc + " (locked)", True
+            return src, src, desc + " (the locked band is outside it: scanning all of it; unlock to re-lock)", False
+        return src, src, desc, False
 
     def _virtual_screen(self) -> Rect:
-        m = self._sct.monitors[0]
+        m = self._fresh_monitors()[0]
         return m["left"], m["top"], m["width"], m["height"]
 
     def grab(self, rect: Rect) -> np.ndarray:

@@ -85,7 +85,9 @@ class Pipeline:
     def set_paused(self, paused: bool) -> None:
         self.paused = paused
         if paused:
-            self.on_subtitle("", "clear", None)
+            # the worker clears every caption on screen and forgets them, so after Resume the line
+            # still showing is picked up (and translated, from the cache) again
+            self._cmds.put("clear")
 
     def set_debug(self, on: bool) -> None:
         self.debug = on
@@ -131,35 +133,56 @@ class Pipeline:
         sampler = LockSampler(cfg.lock)
         last_rect: Rect | None = None
         last_desc = ""
+        source_gone = False
+        failures = 0
         self.ready.set()
         self.on_status("running")
         try:
             while not self._stop.is_set():
                 t0 = time.monotonic()
-                self._handle_commands(engine, cap, sampler, state)
-                if self.paused:
-                    time.sleep(0.1)
+                try:
+                    self._handle_commands(engine, cap, sampler, state)
+                    if self.paused:
+                        time.sleep(0.1)
+                        continue
+                    rect, src, desc, lock_on = cap.capture_rect(cfg.capture, cfg.lock, self.locked)
+                    if desc != last_desc:
+                        self.on_status(desc)
+                        last_desc = desc
+                    if rect is None:
+                        if not source_gone:  # window closed or minimised: take its captions down
+                            self._clear_all(state)
+                            source_gone = True
+                        time.sleep(0.5)
+                        continue
+                    source_gone = False
+                    if rect != last_rect:
+                        engine.reset()
+                        last_rect = rect
+                    cap.method = cfg.capture.method  # can change in Settings while running
+                    frame = cap.grab(rect)
+                    if cap.notice:
+                        self.on_status(cap.notice)
+                        cap.notice = ""
+                    self._apply_mask(frame, rect)
+                    res = engine.process(frame, t0, debug=self.debug, locked=lock_on)
+                    self.last_result = res
+                    self._emit(res, rect, state, sampler, engine, src, t0, lock_on)
+                    failures = 0
+                except Exception as e:  # noqa: BLE001 - keep scanning: a grab can fail (lock screen,
+                    # UAC prompt, display change) and one bad frame mustn't end it for good
+                    failures += 1
+                    if failures <= 3 or failures % 50 == 0:
+                        log.exception("scan failed (%d in a row)", failures)
+                    if failures == 1:
+                        self.on_status(f"scan failed ({type(e).__name__}); retrying")
+                        last_desc = ""  # say what's being scanned again once it works
+                    if failures % 3 == 0:  # e.g. the monitors changed under the screen grabber
+                        cap.close()
+                        cap = Capturer(cfg.capture.method)
+                    self._stop.wait(min(5.0, 0.5 * failures))
                     continue
-                rect, src, desc = cap.capture_rect(cfg.capture, cfg.lock, self.locked)
-                if desc != last_desc:
-                    self.on_status(desc)
-                    last_desc = desc
-                if rect is None:
-                    time.sleep(0.5)
-                    continue
-                if rect != last_rect:
-                    engine.reset()
-                    last_rect = rect
-                cap.method = cfg.capture.method  # can change in Settings while running
-                frame = cap.grab(rect)
-                if cap.notice:
-                    self.on_status(cap.notice)
-                    cap.notice = ""
-                self._apply_mask(frame, rect)
-                res = engine.process(frame, t0, debug=self.debug, locked=self.locked)
-                self.last_result = res
-                self._emit(res, rect, state, sampler, engine, src, t0)
-                interval = cfg.capture.locked_interval_s if self.locked else cfg.capture.interval_s
+                interval = cfg.capture.locked_interval_s if lock_on else cfg.capture.interval_s
                 dt = interval - (time.monotonic() - t0)
                 if dt > 0:
                     self._stop.wait(dt)
@@ -168,6 +191,10 @@ class Pipeline:
             self.on_status("pipeline crashed - see log")
         finally:
             cap.close()
+
+    def _clear_all(self, state: CaptionSlots) -> None:
+        for slot in state.clear_all():
+            self.on_subtitle("", "clear", None, slot)
 
     def _apply_mask(self, frame: np.ndarray, rect: Rect) -> None:
         l, t, w, h = rect
@@ -178,10 +205,10 @@ class Pipeline:
                 frame[y0:y1, x0:x1] = 0
 
     def _emit(self, res: FrameResult, rect: Rect, state: CaptionSlots, sampler: LockSampler,
-              engine: SubtitleEngine, src: Rect | None, t: float) -> None:
+              engine: SubtitleEngine, src: Rect | None, t: float, locked: bool) -> None:
         l, top = rect[0], rect[1]
         picks = res.picks
-        for slot, text, r in state.update([(p.text, p.rect) for p in picks], t):
+        for slot, text, r in state.update([(p.text, p.rect, p.conf) for p in picks], t):
             if text:
                 lh = next((p.line_height for p in picks if p.rect == r), 0.0)
                 self.on_subtitle(text, "new", (r[0] + l, r[1] + top, r[2] + l, r[3] + top, lh), slot)
@@ -192,7 +219,7 @@ class Pipeline:
                 self.on_prefetch(res.pending_text)  # seen once, confirmation comes next tick
             for text in state.pending():
                 self.on_prefetch(text)  # waiting for stability_frames
-        if res.ocr_ran and res.pick and not self.locked:
+        if res.ocr_ran and res.pick and not locked:
             x0, y0, x1, y1 = res.pick.rect
             sampler.add((x0 + l, y0 + top, x1 + l, y1 + top), res.pick.line_height)
         if self.debug and res.ocr_ran:
@@ -201,9 +228,9 @@ class Pipeline:
             vr = res.video_rect
             snap = DebugSnapshot(
                 capture_rect=rect, boxes=boxes,
-                video_rect=(vr[0] + l, vr[1] + top, vr[2] + l, vr[3] + top) if vr and not self.locked else None,
-                lock_preview=None if self.locked else sampler.compute(self._screen_video(engine, rect), self._bounds(src)),
-                locked=self.locked, timings=dict(res.timings), ocr_ran=res.ocr_ran)
+                video_rect=(vr[0] + l, vr[1] + top, vr[2] + l, vr[3] + top) if vr and not locked else None,
+                lock_preview=None if locked else sampler.compute(self._screen_video(engine, rect), self._bounds(src)),
+                locked=locked, timings=dict(res.timings), ocr_ran=res.ocr_ran)
             self.on_debug(snap)
 
     @staticmethod
@@ -227,12 +254,15 @@ class Pipeline:
             except queue.Empty:
                 return
             cfg = self.cfg
-            if cmd == "reset":
+            if cmd == "clear":
+                self._clear_all(state)
+            elif cmd == "reset":
                 engine.reset()
                 sampler.clear()
             elif cmd == "unlock":
                 cfg.set("lock.locked_rect", None)
                 cfg.set("lock.locked_relative_to_window", False)
+                cfg.save_state()
                 engine.reset()
                 self.on_status("unlocked: scanning the whole source again")
             elif cmd == "lock":
@@ -257,5 +287,6 @@ class Pipeline:
                 stored = [r[0] - src[0], r[1] - src[1], r[2], r[3]] if rel else list(r)
                 cfg.set("lock.locked_rect", stored)
                 cfg.set("lock.locked_relative_to_window", rel)
+                cfg.save_state()
                 engine.reset()
                 self.on_status(f"locked to {r[2]}x{r[3]} at ({r[0]}, {r[1]})")

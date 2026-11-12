@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from .config import ROOT, Config, load_config
+from .dedupe import normalize
 from .translate import (BACKENDS, CLAUDE_MODELS, DEEPSEEK_MODELS, TranslationCache, TranslationService,
                         create_translator, find_models, model_label)
 from .version import VERSION, version_on_disk
@@ -227,6 +228,11 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
             self._version_timer = QTimer(self)
             self._version_timer.timeout.connect(self._check_version)
             self._version_timer.start(20000)
+            # keep translations and settings on disk without waiting for Quit (shutdown, crash)
+            self._save_timer = QTimer(self)
+            self._save_timer.timeout.connect(self.save_now)
+            self._save_timer.start(60000)
+            app.aboutToQuit.connect(self.save_now)
             if not self.window.isVisible():
                 self.notify(f"Running in the tray. Click the 字 icon for the control window; "
                             f"{hk.quit.upper()} = quit")
@@ -366,7 +372,10 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
             self.service.submit(text, slot)
 
         def on_translation(self, src: str, out: str, err: str) -> None:
-            hit = [c for c in self.captions.values() if c["src"] == src and c["out"] is None]
+            # matched like the cache: an early translation of a first reading ("你好，世界！")
+            # answers the confirmed one ("你好世界") too
+            key = normalize(src)
+            hit = [c for c in self.captions.values() if normalize(c["src"]) == key and c["out"] is None]
             if not hit:
                 return  # that caption has moved on already
             secs = time.monotonic() - hit[0]["t0"]
@@ -592,6 +601,10 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
                         ov.apply_style()
                 self.cfg.save_state()
                 self._refresh_menu()
+
+        def save_now(self) -> None:
+            self.service.cache.save()  # only writes when something changed
+            self.cfg.save_state()
 
         def quit(self) -> None:
             log.info("quitting")
