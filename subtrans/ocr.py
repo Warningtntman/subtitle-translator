@@ -56,11 +56,20 @@ class TextBox:
         self.trim = (f0, f1)
 
     @property
+    def vertical(self) -> bool:
+        """Text written top to bottom: a tall, narrow box (read rotated, see crop_poly)."""
+        return self.h >= VERTICAL_RATIO * self.w
+
+    @property
     def text_h(self) -> float:
         """Height of the characters themselves. Usually the box height, but a box can hold a few
         small characters in a tall box (a trimmed box that also held danmaku lines, a watermark
         detected with extra margin). Chinese characters are about as wide as they are tall, so
         the width per character caps it."""
+        if self.vertical:
+            # characters are stacked: each is about as tall as the column is wide
+            n = len(normalize(self.text)) if self.text else 0
+            return min(self.w, 1.25 * self.h / n) if n >= 2 else self.w
         g = self.features.get("glyph")
         if not g and self.text:
             n_all = len(normalize(self.text))
@@ -116,6 +125,9 @@ class TextBox:
         return int(self.x0), int(self.y0), int(self.x1), int(self.y1)
 
 
+VERTICAL_RATIO = 1.5  # a box this many times taller than wide holds vertical text
+
+
 def crop_poly(img: np.ndarray, poly: np.ndarray) -> np.ndarray:
     """Perspective-crop a text quadrilateral (same approach RapidOCR uses)."""
     pts = poly.astype(np.float32)
@@ -125,7 +137,7 @@ def crop_poly(img: np.ndarray, poly: np.ndarray) -> np.ndarray:
     dst = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
     m = cv2.getPerspectiveTransform(pts, dst)
     out = cv2.warpPerspective(img, m, (w, h), borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_CUBIC)
-    if out.shape[0] / max(out.shape[1], 1) >= 1.5:  # vertical text: rotate like RapidOCR does
+    if out.shape[0] / max(out.shape[1], 1) >= VERTICAL_RATIO:  # vertical text: rotate like RapidOCR does
         out = np.rot90(out)
     return np.ascontiguousarray(out)
 

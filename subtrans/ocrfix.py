@@ -2,8 +2,8 @@
 
 Fixes misreadings that are safe to fix without a model: a dash or ellipsis at the end of a line
 read as 一 ("兄弟一", which small models translate as "Brother one"), 呜 read as 鸣, an
-interjection's trailing dots read as a colon, and a stuttered first syllable whose dash wasn't read
-(难难道说 -> 难道说). A caption that is only an exclamation ("嗯……", "呜呜呜") is translated from a
+interjection's trailing dots read as a colon, 今 read as 令 at the start of a phrase ("令日的胜负"),
+and a stuttered first syllable whose dash wasn't read (难难道说 -> 难道说). A caption that is only an exclamation ("嗯……", "呜呜呜") is translated from a
 table: the small models turn those into "Okay", "Hmm, one" or "Wheeee".
 
 Measured on 167 recorded captions: 9 of the 31 misread / partial lines change and 1 clean line
@@ -27,6 +27,10 @@ _STUTTER_WORDS = ("难道", "怎么", "什么", "为什", "这个", "那个", "�
                   "所以", "因为", "如果", "对不", "怎样", "为何", "已经", "当然", "难怪", "到底", "究竟", "莫非", "该不")
 _STUTTER = re.compile(r"(?:(?<=^)|(?<=[\s(（，,。！!？?…—]))([%s])\1(?=[%s])" % (
     "".join(sorted({w[0] for w in _STUTTER_WORDS})), _CJK))
+# 今 read as 令 (they differ by one stroke): "令日的胜负", "令天". At the start of a phrase 令日 / 令天 /
+# 令年 / 令晚 / 令后 is never right; after another character it can be (下令日夜兼程, 命令), and
+# 令天下 is a real phrase, so those are left alone.
+_JIN = re.compile(rf"(?<![{_CJK}])令(?=日|天(?!下)|年|晚|后)")
 
 
 def clean_ocr(text: str, stutter: str = "") -> str:
@@ -34,6 +38,7 @@ def clean_ocr(text: str, stutter: str = "") -> str:
     repeated syllable ("" drops it, "…" keeps the stutter visible)."""
     t = _TRAIL_YI.sub("——", text)          # a dash or ellipsis at the end of a line read as 一
     t = _TRAIL_COLON.sub("……", t)          # "嗯：" for "嗯……"
+    t = _JIN.sub("今", t)                   # "令日" for "今日"
     t = re.sub("(?<=呜)鸣|鸣(?=呜)", "呜", t)  # 呜呜鸣 for 呜呜呜
     t = re.sub("(?<=呜)鸣", "呜", t)         # 呜鸣鸣: the second 鸣 now follows a 呜
 

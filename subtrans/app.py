@@ -94,6 +94,19 @@ def run_selftest(cfg: Config, seconds: float) -> int:
     return 0
 
 
+def caption_order(rects: list) -> list[int]:
+    """Reading order of the captions on screen (indices into ``rects``; a rect is (x0, y0, x1,
+    y1, ...) or None): top to bottom, then left to right. Vertical captions (columns) are read
+    right to left, the way vertical Chinese is written ("今日的胜负：" before "阿米娅胜利")."""
+    def vertical(r) -> bool:
+        return r is not None and (r[3] - r[1]) >= 1.5 * max(r[2] - r[0], 1)
+
+    idx = list(range(len(rects)))
+    if len(idx) > 1 and all(vertical(rects[i]) for i in idx):
+        return sorted(idx, key=lambda i: -rects[i][2])
+    return sorted(idx, key=lambda i: (rects[i][1], rects[i][0]) if rects[i] else (0, 0))
+
+
 # ===================================================================== GUI app
 def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) -> int:
     from PySide6.QtCore import QObject, Qt, QTimer, Signal
@@ -316,8 +329,9 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
             return [self.overlay, *self._extra_overlays]
 
         def _ordered(self) -> list[dict]:
-            """Captions top to bottom (then left to right)."""
-            return sorted(self.captions.values(), key=lambda c: (c["rect"][1], c["rect"][0]) if c["rect"] else (0, 0))
+            """Captions in reading order: top to bottom, then left to right (columns right to left)."""
+            caps = list(self.captions.values())
+            return [caps[i] for i in caption_order([c["rect"] for c in caps])]
 
         def _render(self) -> None:
             """Put the current translations on screen. Following the subtitles: one box over each

@@ -2,6 +2,11 @@
 
 The version is in `subtrans/version.py` and shows in the control window's title bar, the tray tooltip and the first line the app writes to `subtrans.log`. `python run.py --version` prints it. When a newer version has been saved to disk while the app is running, the control window says so: restart the app to use it.
 
+## 1.7.0 - 2026-11-12
+
+- **Vertical captions are translated**: text written top to bottom in a column (an end card with "今日的胜负：" on one side and "阿米娅胜利" on the other) was read but never shown. Its size was judged by the column's height, so it looked like oversized text and failed the off-centre caption rule. A box at least 1.5 times taller than wide now has the column's width as its character size, for scoring and for the overlay's font. The text detector often cuts a column's first character off into a box of its own, which reads as nothing ("今" + "日的胜负"); such pieces are joined back on before reading. Two vertical captions are listed right to left, the way vertical Chinese is read.
+- **今 read as 令** at the start of a phrase ("令日的胜负", "令天") is fixed before the local model translates it; "下令日夜兼程", "令天下" and "命令" are left alone.
+
 ## 1.6.0 - 2026-11-12
 
 Fixes from a review of the whole program:

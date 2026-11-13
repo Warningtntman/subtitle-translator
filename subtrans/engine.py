@@ -42,6 +42,37 @@ class FrameResult:
 EDGE_PX = 3  # a box this close to the crop's edge was cut by it
 
 
+def join_columns(boxes: list[TextBox]) -> list[TextBox]:
+    """The text detector often cuts a vertical caption (a column of characters) into pieces, e.g.
+    its first character as a square box of its own, which then reads as nothing ("今" + "日的胜负").
+    Join a piece stacked right above or below a vertical box, about as wide and lined up with it,
+    so the column is read as one line. Boxes come straight from detection (not read yet)."""
+    out = list(boxes)
+    joined = True
+    while joined:
+        joined = False
+        for a in out:
+            if not a.vertical:
+                continue
+            for b in out:
+                if b is a:
+                    continue
+                overlap = min(a.x1, b.x1) - max(a.x0, b.x0)
+                if overlap < 0.7 * min(a.w, b.w) or not 0.75 < b.w / max(a.w, 1.0) < 1.35:
+                    continue
+                if max(b.y0 - a.y1, a.y0 - b.y1) > 0.4 * a.w:  # gap between them
+                    continue
+                x0, y0, x1, y1 = min(a.x0, b.x0), min(a.y0, b.y0), max(a.x1, b.x1), max(a.y1, b.y1)
+                a.poly = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], dtype=np.float32)
+                a.det_score = max(a.det_score, b.det_score)
+                out = [o for o in out if o is not b]  # (boxes can't be compared with ==: numpy polygons)
+                joined = True
+                break
+            if joined:
+                break
+    return out
+
+
 def _same_layout(rects, old_rects) -> bool:
     """Most of a remembered layout's text boxes are found again, and a fair share of the boxes
     on screen were in it. Box centres are compared rather than overlap, because the page may
@@ -237,7 +268,7 @@ class SubtitleEngine:
         2256x1504 screen: 91% instead of 57% of its size), and the page around it on a small copy."""
         o = self.cfg.ocr
         if video is None or not o.video_detect:
-            return self.ocr.detect(frame)
+            return join_columns(self.ocr.detect(frame))
         h, w = frame.shape[:2]
         vx0, vy0, vx1, vy1 = video
         m = int(0.02 * max(vx1 - vx0, vy1 - vy0))
@@ -254,7 +285,7 @@ class SubtitleEngine:
             b.poly = b.poly / np.float32(f)
         kept = _join_cut_lines(inner, outer, (x0, y0, x1, y1), w, h)
         self.ocr.last_timings = {"det": t_det}
-        return inner + kept
+        return join_columns(inner + kept)
 
     def _check_layout(self, boxes: list[TextBox]) -> bool:
         """A different window came to the front (or the page scrolled): almost none of the text

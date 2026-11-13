@@ -70,8 +70,9 @@ class Scorer:
             f["inside"] = 1.0 if (rx0 <= b.cx <= rx1 and ry0 <= b.cy <= ry1) else 0.0
         # subtitles need BOTH: centred and low. Geometric mean so one alone doesn't score.
         f["position"] = math.sqrt(f["center"] * f["vpos"])
-        # in locked mode the reference is a thin band, so size is judged against the band's width
-        hf = b.h / (rw * 9 / 16 if locked else rh)
+        # in locked mode the reference is a thin band, so size is judged against the band's width;
+        # a vertical caption's character size is the column's width, not its height
+        hf = (b.w if b.vertical else b.h) / (rw * 9 / 16 if locked else rh)
         if c.min_height_frac <= hf <= c.max_height_frac:
             f["size"] = 1.0
         elif hf < c.min_height_frac:
@@ -259,7 +260,7 @@ class Scorer:
         y0 = min(boxes[i].y0 for i in group)
         x1 = max(boxes[i].x1 for i in group)
         y1 = max(boxes[i].y1 for i in group)
-        lh = sorted(boxes[i].h for i in group)[len(group) // 2]
+        lh = sorted((boxes[i].w if boxes[i].vertical else boxes[i].h) for i in group)[len(group) // 2]
         # The caption's own trailing / leading punctuation ("……)", "！）") is often detected as a
         # separate box that reads as nothing. It isn't text worth translating, but the overlay
         # has to cover it, so the caption's area takes it in.
