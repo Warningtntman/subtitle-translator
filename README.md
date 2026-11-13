@@ -192,7 +192,7 @@ An earlier benchmark on this laptop (Ryzen AI 5 340) against the alternatives, o
 | Qwen on the Radeon 840M (Vulkan) | 450 ms | 640 ms | 560 ms |
 | NLLB-200 600M (CTranslate2) | 300 ms | 420 ms | 380 ms |
 
-The integrated GPU was slower than the CPU, so `local.gpu_layers` stays 0. NLLB was about as fast but made real mistakes, so it isn't wired in. OCR and the model share the CPU. When `local` is the translator at start-up, OCR uses 4 threads (`ocr.threads`) and the model uses 4 (`local.threads`); that split measured best.
+The integrated GPU was slower than the CPU, so `local.gpu_layers` stays 0. NLLB was about as fast but made real mistakes, so it isn't wired in. OCR and the model share the CPU. When `local` is the translator at start-up, OCR uses 4 threads (`ocr.threads`) and the model uses 4 (`local.threads`); that split measured best. OCR's threads sleep while they wait for work instead of spinning on a core, onnxruntime's default. On the danmaku recording with Qwen translating alongside, that took the app from about 50% to about 37.5% of all 12 CPU threads and made translations about 20% faster, at the same scan speed. With spinning off, 6 OCR threads scanned about 10% faster for about 45% CPU. llama.cpp's own polling (`--poll`) made no difference, so it's left at its default.
 
 Previous lines are not sent as context (`local.use_context: false`, and never to Hy-MT2). With context the 1.5B model got slower and less reliable, and once it returned the Chinese untranslated. If a reply comes back in Chinese anyway, the tool asks once more with a stricter prompt. A single Chinese character left in an otherwise translated line is dropped.
 
@@ -283,7 +283,7 @@ Then set `ocr.use_directml: true`. Measure before keeping it. RapidOCR's docs sa
 python -m pytest
 ```
 
-That runs 138 tests. The logic tests cover dedupe, scoring, tracking, text memory, region locking, video-area stability, config layering, overlay placement, and the translation service (parallel requests, early translation, the Google-to-MyMemory fallback) and the local translator, including a real translation with the model when it's downloaded. The OCR tests run the real model over generated frames with a changing subtitle, scrolling danmaku and a static watermark. They check that each subtitle is emitted exactly once, that danmaku is never chosen, and that a window popping up over the page never turns half-hidden page text into a subtitle.
+That runs 139 tests. The logic tests cover dedupe, scoring, tracking, text memory, region locking, video-area stability, config layering, overlay placement, and the translation service (parallel requests, early translation, the Google-to-MyMemory fallback) and the local translator, including a real translation with the model when it's downloaded. The OCR tests run the real model over generated frames with a changing subtitle, scrolling danmaku and a static watermark. They check that each subtitle is emitted exactly once, that danmaku is never chosen, and that a window popping up over the page never turns half-hidden page text into a subtitle.
 
 ## Layout
 

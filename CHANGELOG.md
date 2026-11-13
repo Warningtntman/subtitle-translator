@@ -2,6 +2,10 @@
 
 The version is in `subtrans/version.py` and shows in the control window's title bar, the tray tooltip and the first line the app writes to `subtrans.log`. `python run.py --version` prints it. When a newer version has been saved to disk while the app is running, the control window says so: restart the app to use it.
 
+## 1.7.1 - 2026-11-13
+
+- **OCR uses about a third less CPU**: onnxruntime's worker threads kept spinning on a core after each step while they waited for the next one, and the text finder's and the reader's thread pools each did so while the other model ran. They now sleep while they wait. On the danmaku recording, with Qwen translating a line every 1.2 s alongside, the app's share of all 12 CPU threads fell from about 50% to about 37.5% and Qwen's translations got about 20% faster (420–446 ms against 538–543 ms). Scans kept their speed when the model was idle (570 ms against 590 ms) and were about 50 ms slower only while a translation ran at the same moment. The same captions were picked.
+
 ## 1.7.0 - 2026-11-12
 
 - **Vertical captions are translated**: text written top to bottom in a column (an end card with "今日的胜负：" on one side and "阿米娅胜利" on the other) was read but never shown. Its size was judged by the column's height, so it looked like oversized text and failed the off-centre caption rule. A box at least 1.5 times taller than wide now has the column's width as its character size, for scoring and for the overlay's font. The text detector often cuts a column's first character off into a box of its own, which reads as nothing ("今" + "日的胜负"); such pieces are joined back on before reading. Two vertical captions are listed right to left, the way vertical Chinese is read.

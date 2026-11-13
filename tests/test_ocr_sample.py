@@ -45,6 +45,15 @@ def test_sequence_picks_subtitles(engine, debug):
                        "我们明天早上八点在学校门口见面吧", "你确定这个计划真的可行吗"]
 
 
+def test_ocr_threads_sleep_instead_of_spinning(engine):
+    from subtrans.ocr import NO_SPIN
+
+    eng, _ = engine
+    for model in (eng.ocr.engine.text_det, eng.ocr.engine.text_rec):  # loaded by warmup()
+        opts = model.session.session.get_session_options()
+        assert opts.get_session_config_entry(NO_SPIN[0]) == NO_SPIN[1]
+
+
 def test_unchanged_frame_skips_ocr(engine):
     eng, _ = engine
     eng.reset()

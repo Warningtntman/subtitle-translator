@@ -27,6 +27,38 @@ from .dedupe import chinese_span, cjk_count, has_cjk, normalize
 
 log = logging.getLogger(__name__)
 
+NO_SPIN = ("session.intra_op.allow_spinning", "0")
+_spin_off = False
+
+
+def _stop_spinning() -> None:
+    """Let onnxruntime's worker threads sleep while they wait for work instead of spinning.
+
+    By default each thread keeps a core busy for a while after its share of a step is done. The text
+    finder and the reader each have their own pool, so one pool spins while the other model runs, and
+    spinning threads take cores from the local translation model. On a danmaku recording with 4
+    threads, turning it off kept scans as fast (570 ms against 590 ms) with 37% less CPU per scan, and
+    Qwen translated about 20% faster while scans ran. RapidOCR has no setting for this, so its
+    session-options builder is wrapped, once."""
+    global _spin_off
+    if _spin_off:
+        return
+    try:
+        from rapidocr.inference_engine.onnxruntime.main import OrtInferSession
+
+        make_opts = OrtInferSession._init_sess_opts
+    except (ImportError, AttributeError) as e:
+        log.warning("could not turn off onnxruntime thread spinning (%s); OCR will use more CPU", e)
+        return
+
+    def opts(cfg: Any) -> Any:
+        o = make_opts(cfg)
+        o.add_session_config_entry(*NO_SPIN)
+        return o
+
+    OrtInferSession._init_sess_opts = staticmethod(opts)
+    _spin_off = True
+
 
 @dataclass
 class TextBox:
@@ -172,6 +204,7 @@ class OcrEngine:
     ) -> None:
         from rapidocr import RapidOCR  # imported lazily: slow-ish import
 
+        _stop_spinning()
         params: dict[str, Any] = {
             "Global.log_level": log_level,
             "Global.text_score": text_score,
