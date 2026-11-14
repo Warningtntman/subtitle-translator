@@ -339,6 +339,16 @@ def test_settings_dialog_shows_the_cache_and_clears_it():
     dlg.deleteLater()
 
 
+def test_local_server_takes_one_line_at_a_time_on_the_gpu():
+    from subtrans.config import LocalCfg
+    from subtrans.translate.local import LocalLLMTranslator
+
+    cpu = LocalLLMTranslator(LocalCfg(gpu_layers=0)).server_cmd(1234)
+    gpu = LocalLLMTranslator(LocalCfg(gpu_layers=99)).server_cmd(1234)
+    assert "--parallel" not in cpu and cpu[cpu.index("-ngl") + 1] == "0"
+    assert gpu[gpu.index("--parallel") + 1] == "1" and gpu[gpu.index("-ngl") + 1] == "99"
+
+
 def test_settings_dialog_gpu_checkbox_saves_gpu_layers_to_state():
     from PySide6.QtWidgets import QApplication
 

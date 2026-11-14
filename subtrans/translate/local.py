@@ -193,9 +193,7 @@ class LocalLLMTranslator(Translator):
                 _JOB = _KillOnCloseJob()
             port = _free_port()
             c = self.cfg
-            cmd = [str(self.exe), "-m", str(self.model), "--host", "127.0.0.1", "--port", str(port),
-                   "-c", str(c.context_size), "-ngl", str(c.gpu_layers), "--threads", str(c.threads),
-                   "--no-webui", "--log-disable"]
+            cmd = self.server_cmd(port)
             t0 = time.monotonic()
             flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
             self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -221,6 +219,19 @@ class LocalLLMTranslator(Translator):
                 time.sleep(0.2)
             self._stop_locked()
             raise TranslationError(f"llama-server did not start within {c.start_timeout_s:.0f}s")
+
+    def server_cmd(self, port: int) -> list[str]:
+        c = self.cfg
+        cmd = [str(self.exe), "-m", str(self.model), "--host", "127.0.0.1", "--port", str(port),
+               "-c", str(c.context_size), "-ngl", str(c.gpu_layers), "--threads", str(c.threads),
+               "--no-webui", "--log-disable"]
+        if c.gpu_layers > 0:
+            # One line at a time on the GPU (a line takes about 0.1 s there). Lines sent together are
+            # batched, and llama.cpp's Vulkan backend compiles GPU code for each batch size the first
+            # time it is needed: Index-Translate stalled 11-14 s the first time 3 lines came at once,
+            # 8 s for 4. One at a time only ever needs the code the warm-up request already compiled.
+            cmd += ["--parallel", "1"]
+        return cmd
 
     def _drain(self, proc: subprocess.Popen) -> None:
         for line in proc.stdout:  # keep the pipe from filling up; remember the end for error messages
