@@ -337,3 +337,21 @@ def test_settings_dialog_shows_the_cache_and_clears_it():
     dlg._on_clear_cache()
     assert dlg.cache_label.text() == "0 saved translations" and not dlg.cache_btn.isEnabled()
     dlg.deleteLater()
+
+
+def test_settings_dialog_status_wraps_long_paths():
+    from PySide6.QtWidgets import QApplication
+
+    from subtrans.config import load_config
+    from subtrans.ui.settings_dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    dlg = SettingsDialog(load_config(use_state=False), ["1: 1920x1080"], None)
+    assert dlg.backend_status.wordWrap()
+    dlg.backend.setCurrentText("local")
+    dlg.cfg.translate.local.server_exe = "no\\such\\folder/llama-server.exe"
+    dlg._update_status("local")
+    text = dlg.backend_status.text()
+    assert "llama-server.exe" in text and "such" in text
+    assert all(text[i + 1] == "\u200b" for i, ch in enumerate(text) if ch in "\\/")  # a break after each
+    dlg.deleteLater()

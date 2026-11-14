@@ -46,6 +46,7 @@ class SettingsDialog(QDialog):
         self.backend.addItems(BACKENDS)
         self.backend.setCurrentText(cfg.translate.backend)
         self.backend_status = QLabel()
+        self.backend_status.setWordWrap(True)  # e.g. "llama-server not found at <long path>"
         self.backend.currentTextChanged.connect(self._update_status)
         form.addRow("Translator", self.backend)
         form.addRow("", self.backend_status)
@@ -129,7 +130,9 @@ class SettingsDialog(QDialog):
             ok, why = create_translator(probe).available()
         except Exception as e:  # noqa: BLE001
             ok, why = False, str(e)
-        self.backend_status.setText(("OK" if ok else "Not available") + (f": {why}" if why else ""))
+        text = ("OK" if ok else "Not available") + (f": {why}" if why else "")
+        # word wrap only breaks at spaces: let a long path break after its separators too
+        self.backend_status.setText(text.replace("\\", "\\\u200b").replace("/", "/\u200b"))
         self.backend_status.setStyleSheet("color: green" if ok else "color: #c00")
 
     def apply(self) -> dict[str, bool]:

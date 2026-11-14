@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 
 _RE = re.compile(r'^VERSION\s*=\s*"([^"]+)"', re.M)
 
