@@ -148,7 +148,7 @@ class LocalCfg:
     server_exe: str = "models/llama.cpp-vulkan/llama-server.exe"  # relative to the project folder
     model: str = "models/qwen2.5-1.5b-instruct/qwen2.5-1.5b-instruct-q4_k_m.gguf"
     threads: int = 4  # CPU threads for the model; leave the rest to OCR
-    gpu_layers: int = 0  # >0 offloads to the GPU via Vulkan (slower than CPU on a Radeon 840M)
+    gpu_layers: int = 0  # >0 offloads to the GPU via Vulkan (Settings checkbox sets 99 = all); slower than the CPU on a Radeon 840M
     context_size: int = 2048
     max_tokens: int = 64
     use_context: bool = False  # previous lines as context: made the 1.5B model slower and less reliable

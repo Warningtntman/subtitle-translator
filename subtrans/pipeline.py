@@ -116,8 +116,10 @@ class Pipeline:
         o = cfg.ocr
         self.on_status("loading OCR models...")
         try:
-            # With the local translator, OCR and the model share the CPU: 4 threads each measured best.
-            threads = o.threads or (4 if cfg.translate.backend == "local" else 0)
+            # With the local translator on the CPU, OCR and the model share it: 4 threads each measured
+            # best. On the GPU the model leaves the CPU to OCR.
+            shares_cpu = cfg.translate.backend == "local" and cfg.translate.local.gpu_layers <= 0
+            threads = o.threads or (4 if shares_cpu else 0)
             ocr = OcrEngine(det_limit_side_len=o.det_limit_side_len, det_limit_type=o.det_limit_type,
                             box_thresh=o.box_thresh, unclip_ratio=o.unclip_ratio, text_score=o.text_score,
                             threads=threads, use_directml=o.use_directml, trim_mixed_lines=o.trim_mixed_lines,

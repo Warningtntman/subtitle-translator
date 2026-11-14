@@ -51,6 +51,12 @@ class SettingsDialog(QDialog):
         form.addRow("Translator", self.backend)
         form.addRow("", self.backend_status)
 
+        self.local_gpu = QCheckBox("Run the local model on the GPU (Vulkan)")
+        self.local_gpu.setChecked(cfg.translate.local.gpu_layers > 0)
+        self.local_gpu.setToolTip("Much faster on a dedicated graphics card; on a laptop's built-in "
+                                  "graphics it can be slower than the CPU. Saved for this PC only.")
+        form.addRow("", self.local_gpu)
+
         self.claude_model = QComboBox()
         self.claude_model.setEditable(True)
         self.claude_model.addItems(CLAUDE_MODELS)
@@ -149,6 +155,8 @@ class SettingsDialog(QDialog):
         put("capture.interval_s", round(self.interval.value(), 2), "capture")
         put("capture.method", self.method.currentData(), "capture")
         put("translate.backend", self.backend.currentText(), "translator")
+        if self.local_gpu.isChecked() != (c.translate.local.gpu_layers > 0):
+            put("translate.local.gpu_layers", 99 if self.local_gpu.isChecked() else 0, "translator")  # 99 = all layers
         put("translate.claude.model", self.claude_model.currentText().strip(), "translator")
         put("translate.deepseek.model", self.deepseek_model.currentText().strip(), "translator")
         put("translate.target_lang", self.target.currentText().strip(), "translator")

@@ -2,6 +2,13 @@
 
 The version is in `subtrans/version.py` and shows in the control window's title bar, the tray tooltip and the first line the app writes to `subtrans.log`. `python run.py --version` prints it. When a newer version has been saved to disk while the app is running, the control window says so: restart the app to use it.
 
+## 1.8.0 - 2026-11-13
+
+- **Local translator on the GPU**: a new checkbox in Settings, **Run the local model on the GPU**, runs the offline model on the graphics card through llama.cpp's Vulkan build (`local.gpu_layers: 99`). It is saved in `state.json`, so it applies to that PC only. On an RTX 3060 Ti, with the app scanning alongside, a line took 0.06 / 0.08 / 0.12 s (Qwen / Hy-MT2 / Index-Translate) against 0.47 / 0.67 / 0.80 s on the CPU, with translations as good. Laptop graphics like the Radeon 840M stay slower than the CPU, so it is off by default. Switching it restarts the model at once.
+- With the model on the GPU, OCR no longer holds back to 4 CPU threads to leave room for it.
+- The log says whether the local model started on the GPU or the CPU.
+- `scripts\eval_translators.py --gpu-layers 99` benchmarks the models on the GPU.
+
 ## 1.7.2 - 2026-11-13
 
 - **Settings: the translator's status wraps** onto more lines instead of running off the side of the window, so a long message such as "llama-server not found at <path>" can be read in full. A long path breaks after its `\` or `/`.

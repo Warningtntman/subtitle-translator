@@ -78,12 +78,12 @@ def pick_models(names: list[str]) -> list[str]:
     return out
 
 
-def run_model(model: str, refs: list[dict], threads: int) -> list[dict]:
+def run_model(model: str, refs: list[dict], threads: int, gpu_layers: int = 0) -> list[dict]:
     from subtrans.config import LocalCfg
     from subtrans.translate import TranslationError
     from subtrans.translate.local import LocalLLMTranslator
 
-    tr = LocalLLMTranslator(LocalCfg(model=model, threads=threads))
+    tr = LocalLLMTranslator(LocalCfg(model=model, threads=threads, gpu_layers=gpu_layers))
     ok, why = tr.available()
     if not ok:
         sys.exit(why)
@@ -121,6 +121,8 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("models", nargs="*", help="qwen, hy-mt2, index or a .gguf path (default: all in models\\)")
     ap.add_argument("--threads", type=int, default=4, help="CPU threads for the model (the app uses 4)")
+    ap.add_argument("--gpu-layers", type=int, default=0,
+                    help="model layers to run on the GPU (llama.cpp -ngl; 99 = all, 0 = CPU only)")
     ap.add_argument("--save", type=Path, help="folder to write each model's translations to")
     ap.add_argument("--limit", type=int, default=0, help="only the first N captions (quick check)")
     a = ap.parse_args(argv)
@@ -132,7 +134,7 @@ def main(argv: list[str]) -> int:
         from subtrans.translate import model_label
 
         print(f"{model_label(model)}: translating {len(refs)} captions...", flush=True)
-        rows = run_model(model, refs, a.threads)
+        rows = run_model(model, refs, a.threads, a.gpu_layers)
         s = score(rows, refs)
         results.append((model_label(model, detail=False), s))
         if a.save:

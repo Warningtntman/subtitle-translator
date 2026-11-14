@@ -212,8 +212,9 @@ class LocalLLMTranslator(Translator):
                 try:
                     if sess.get(f"http://127.0.0.1:{port}/health", timeout=1).status_code == 200:
                         self._port = port
-                        log.info("local model ready in %.1fs (%s, %d threads, port %d)",
-                                 time.monotonic() - t0, self.model.name, c.threads, port)
+                        log.info("local model ready in %.1fs (%s, %s, port %d)", time.monotonic() - t0,
+                                 self.model.name, f"GPU, {c.gpu_layers} layers" if c.gpu_layers > 0
+                                 else f"CPU, {c.threads} threads", port)
                         return port
                 except Exception:  # noqa: BLE001 - not listening yet
                     pass

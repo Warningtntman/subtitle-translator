@@ -339,6 +339,30 @@ def test_settings_dialog_shows_the_cache_and_clears_it():
     dlg.deleteLater()
 
 
+def test_settings_dialog_gpu_checkbox_saves_gpu_layers_to_state():
+    from PySide6.QtWidgets import QApplication
+
+    from subtrans.config import load_config
+    from subtrans.ui.settings_dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    cfg = load_config(use_state=False)
+    assert cfg.translate.local.gpu_layers == 0
+    dlg = SettingsDialog(cfg, ["1: 1920x1080"], None)
+    assert not dlg.local_gpu.isChecked()
+    assert dlg.apply()["translator"] is False  # untouched: nothing saved
+    assert "local" not in cfg._state.get("translate", {})
+    dlg.local_gpu.setChecked(True)
+    assert dlg.apply()["translator"] is True  # the app restarts the local model with it
+    assert cfg.translate.local.gpu_layers == 99 and cfg._state["translate"]["local"]["gpu_layers"] == 99
+    dlg.deleteLater()
+    dlg = SettingsDialog(cfg, ["1: 1920x1080"], None)
+    assert dlg.local_gpu.isChecked()
+    dlg.local_gpu.setChecked(False)
+    assert dlg.apply()["translator"] is True and cfg.translate.local.gpu_layers == 0
+    dlg.deleteLater()
+
+
 def test_settings_dialog_status_wraps_long_paths():
     from PySide6.QtWidgets import QApplication
 
