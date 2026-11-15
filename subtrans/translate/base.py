@@ -10,6 +10,7 @@ from collections import OrderedDict, deque
 from pathlib import Path
 from typing import Callable
 
+from ..config import write_atomic
 from ..dedupe import normalize
 
 log = logging.getLogger(__name__)
@@ -113,7 +114,7 @@ class TranslationCache:
             self._dirty = False
         if self.path:
             try:
-                self.path.write_text("{}", encoding="utf-8")
+                write_atomic(self.path, "{}")
             except OSError as e:
                 log.warning("could not clear translation cache file: %s", e)
         return n
@@ -141,8 +142,9 @@ class TranslationCache:
             data = dict(self._d)
             self._dirty = False
         try:
-            self.path.write_text(json.dumps(data, ensure_ascii=False, indent=0), encoding="utf-8")
+            write_atomic(self.path, json.dumps(data, ensure_ascii=False, indent=0))
         except OSError as e:
+            self._dirty = True  # try again at the next save
             log.warning("could not save translation cache: %s", e)
 
 
@@ -173,8 +175,9 @@ class TranslationService:
         self.max_workers = max_workers
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="translate")
         self._lock = threading.Lock()
-        self._inflight: set[str] = set()
+        self._inflight: dict[str, Translator] = {}  # cache key -> the translator working on it
         self._wanted: dict[int, str] = {}  # caption slot -> cache key of the line wanted there
+        self._unresolved: dict[int, str] = {}  # caption slot -> its line, until it is translated
         self._closed = False
         self._warm(translator)
 
@@ -190,25 +193,37 @@ class TranslationService:
     def set_translator(self, translator: Translator) -> None:
         with self._lock:
             old, self.translator = self.translator, translator
+            retry = list(self._unresolved.items())
         if old is not translator:
             threading.Thread(target=old.close, name="close-translator", daemon=True).start()
         self._warm(translator)
+        # Captions still waiting for their English, or whose translation failed, go to the new
+        # translator: the old one is closed under its requests, and its failures aren't shown.
+        for slot, text in retry:
+            self.submit(text, slot)
 
     def submit(self, text: str, slot: int = 0) -> None:
         tr = self.translator
         key = self.cache.key(tr.cache_tag, text)
         with self._lock:
             self._wanted[slot] = key
+            self._unresolved[slot] = text
         cached = self._cached(tr, text)
         if cached is not None:
+            with self._lock:
+                self._unresolved.pop(slot, None)
             self._remember(text)
             self.on_result(text, cached, None)
             return
         self._start(tr, text, key, required=True)
+        # Context for the lines after this one: remembered now, not when its translation is done,
+        # or a line submitted while this one is still translating would be sent without it.
+        self._remember(text)
 
     def withdraw(self, slot: int) -> None:
         with self._lock:
             self._wanted.pop(slot, None)
+            self._unresolved.pop(slot, None)
 
     def _cached(self, tr: Translator, text: str) -> str | None:
         for tag in tr.lookup_tags():
@@ -225,11 +240,11 @@ class TranslationService:
 
     def _start(self, tr: Translator, text: str, key: str, required: bool) -> None:
         with self._lock:
-            if self._closed or key in self._inflight:
+            if self._closed or self._inflight.get(key) is tr:
                 return  # already on its way; the running job reports it if it's wanted by then
             if not required and len(self._inflight) >= self.max_workers:
                 return  # don't let guesses crowd out the real subtitle
-            self._inflight.add(key)
+            self._inflight[key] = tr
             ctx = list(self.context)
         self._pool.submit(self._job, tr, text, key, ctx)
 
@@ -250,11 +265,16 @@ class TranslationService:
             err = f"{type(e).__name__}: {e}"
             log.warning("translation failed (%s): %s", tr.name, e)
         with self._lock:
-            self._inflight.discard(key)
+            if self._inflight.get(key) is tr:
+                del self._inflight[key]
             wanted = key in self._wanted.values() and not self._closed
+            if err and tr is not self.translator:
+                wanted = False  # closed by a translator switch; the new one was asked instead
+            if wanted and not err:
+                for slot, k in self._wanted.items():
+                    if k == key:
+                        self._unresolved.pop(slot, None)
         if wanted:
-            if not err:
-                self._remember(text)
             self.on_result(text, out, err)
 
     def clear_cache(self) -> int:

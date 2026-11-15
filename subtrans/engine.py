@@ -155,6 +155,8 @@ class SubtitleEngine:
         # no-danmaku speed-up: when we started watching this layout, and when moving text was last seen
         self._watch_since: float | None = None
         self._danmaku_t: float | None = None
+        # full-size grey copies of where a new line is likely, from the last OCR pass: (rect, pixels)
+        self._bands: list[tuple[tuple[int, int, int, int], np.ndarray]] = []
 
     def reset(self) -> None:
         self.tracker.reset()
@@ -164,6 +166,52 @@ class SubtitleEngine:
         self.last_picks = []
         self.last_ocr_t = -1e9
         self._last_result = None
+        self._bands = []
+
+    # Still scenes: the small copy that tells whether the screen changed is 320 px wide, where a
+    # short line of small captions (你好 -> 再见, 是吗 -> 是的) changes fewer pixels than it takes.
+    # Where captions appear is also compared at full size.
+    BAND_PIXEL_DIFF = 30  # grey levels
+    BAND_MIN_PIXELS = 40
+    BAND_MIN_FRAC = 0.0002
+
+    def _band_rects(self, w: int, h: int, ref, picks: list[SubtitlePick]) -> list[tuple[int, int, int, int]]:
+        """The bottom 40% of the video (or screen), and a strip across the video through each
+        caption on screen now (a top caption, or vertical captions, which run down the side)."""
+        x0, y0, x1, y1 = (int(round(v)) for v in ref)
+        rects = [(x0, y0 + int(0.6 * (y1 - y0)), x1, y1)]
+        for p in picks:
+            px0, py0, px1, py1 = (int(v) for v in p.rect)
+            if px1 - px0 >= py1 - py0:
+                m = py1 - py0
+                rects.append((min(x0, px0), py0 - m, max(x1, px1), py1 + m))
+            else:
+                m = px1 - px0
+                rects.append((px0 - m, min(y0, py0), px1 + m, max(y1, py1)))
+        out = []
+        for a, b, c, d in rects:
+            a, b, c, d = max(0, a), max(0, b), min(w, c), min(h, d)
+            if c - a >= 8 and d - b >= 8:
+                out.append((a, b, c, d))
+        return out
+
+    @staticmethod
+    def _grey(frame: np.ndarray, r: tuple[int, int, int, int]) -> np.ndarray:
+        crop = frame[r[1]:r[3], r[0]:r[2]]
+        return cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop.copy()
+
+    def _mark_bands(self, frame: np.ndarray, rects: list[tuple[int, int, int, int]]) -> None:
+        self._bands = [(r, self._grey(frame, r)) for r in rects]
+
+    def _bands_changed(self, frame: np.ndarray) -> bool:
+        h, w = frame.shape[:2]
+        for r, ref in self._bands:
+            if r[2] > w or r[3] > h:
+                return True
+            n = int((cv2.absdiff(self._grey(frame, r), ref) > self.BAND_PIXEL_DIFF).sum())
+            if n >= max(self.BAND_MIN_PIXELS, self.BAND_MIN_FRAC * ref.size):
+                return True
+        return False
 
     def _ref_rect(self, w: int, h: int, video: tuple[int, int, int, int] | None, locked: bool):
         if locked or self.cfg.heuristics.position_reference != "auto" or video is None:
@@ -179,8 +227,8 @@ class SubtitleEngine:
         self.diff.update_motion(small)
         video = self.diff.video_rect()
 
-        changed = self.diff.changed_since_ocr(small)
-        due = (t - self.last_ocr_t) >= self.cfg.capture.force_ocr_every_s
+        changed = self.diff.changed_since_ocr(small) or self._bands_changed(frame)
+        due =(t - self.last_ocr_t) >= self.cfg.capture.force_ocr_every_s
         # a line seen once is waiting for its confirming second sighting: don't make it wait
         # for the screen to change (still scenes) - look again right away
         due = due or self._confirm_next
@@ -253,6 +301,7 @@ class SubtitleEngine:
             self.last_picks, self._last_pick_t = picks, t
         elif not self._recent_pick(t):
             self.last_picks = []
+        self._mark_bands(frame, self._band_rects(w, h, ref, picks))
         timings["total"] = time.perf_counter() - t_start
         res = FrameResult(t=t, frame_w=w, frame_h=h, ocr_ran=True, boxes=boxes, pick=pick, picks=picks, video_rect=video,
                           ref_rect=ref, timings=timings, pending_text=self.scorer.pending_text, quick=quick)
@@ -273,7 +322,13 @@ class SubtitleEngine:
         vx0, vy0, vx1, vy1 = video
         m = int(0.02 * max(vx1 - vx0, vy1 - vy0))
         x0, y0, x1, y1 = max(0, vx0 - m), max(0, vy0 - m), min(w, vx1 + m), min(h, vy1 + m)
-        inner = self.ocr.detect(np.ascontiguousarray(frame[y0:y1, x0:x1]))
+        if (x1 - x0 >= 0.98 * w) if w >= h else (y1 - y0 >= 0.98 * h):
+            # The video spans the screen's long side (fullscreen, or a full-width player), so the
+            # crop would be searched at the same scale as the whole screen: search the whole
+            # screen at once. The strips left over (letterbox bars, the page above) then come at
+            # full size, and the pass over the small copy (~70 ms of a 570 ms scan) is saved.
+            return join_columns(self.ocr.detect(frame))
+        inner =self.ocr.detect(np.ascontiguousarray(frame[y0:y1, x0:x1]))
         t_det = self.ocr.last_timings.get("det", 0.0)
         for b in inner:
             b.poly = b.poly + np.array([x0, y0], dtype=np.float32)
@@ -287,6 +342,8 @@ class SubtitleEngine:
         self.ocr.last_timings = {"det": t_det}
         return join_columns(inner + kept)
 
+    LAYOUT_MIN_STILL = 3  # text that stood still last scan, needed to tell a layout change from danmaku
+
     def _check_layout(self, boxes: list[TextBox]) -> bool:
         """A different window came to the front (or the page scrolled): almost none of the text
         boxes are where they were. Forget positions, 'changing' spots and the video area, since
@@ -296,19 +353,26 @@ class SubtitleEngine:
         tracks = [tr for tr in self.tracker.tracks.values() if tr.missed == 0]
         if len(tracks) < 10 or len(boxes) < 10:
             return False
-        matched = int((iou_matrix([b.rect for b in boxes], [tr.rect for tr in tracks]).max(axis=1) >= 0.5).sum())
+        rects = [b.rect for b in boxes]
+        matched = int((iou_matrix(rects, [tr.rect for tr in tracks]).max(axis=1) >= 0.5).sum())
         if matched / len(boxes) >= 0.25:
             return False
+        # A page we were on before (switching back to the video page from another window) brings
+        # its video area back at once.
+        back = next((video for old_rects, video in reversed(self._layouts) if _same_layout(rects, old_rects)), None)
+        # Fast danmaku also leaves few boxes where they were: a comment that moves more than about
+        # a third of its length between scans never lines up with itself. In a fullscreen video
+        # with little other text that happened on every scan, and the reset each time kept every
+        # subtitle from being confirmed. A real change also takes away the text that stood still.
+        still = [tr for tr in tracks if tr.hits >= 2 and not tr.moving]
+        if len(still) >= self.LAYOUT_MIN_STILL:
+            if float((iou_matrix([tr.rect for tr in still], rects).max(axis=1) >= 0.5).mean()) >= 0.25:
+                return False
+        elif back is None:
+            return False  # too little text stood still to tell a new layout from danmaku
         log.info("screen layout changed (%d of %d text boxes moved); resetting position tracking",
                  len(boxes) - matched, len(boxes))
-        # Remember the layout we're leaving. Coming back to one of those (switching back to the
-        # video page from another window) brings its video area back at once.
-        rects = [b.rect for b in boxes]
-        back = None
-        for old_rects, old_video in reversed(self._layouts):
-            if _same_layout(rects, old_rects):
-                back = old_video
-                break
+        # Remember the layout we're leaving, for coming back to it.
         leaving = self.diff.video_rect()
         if leaving is not None:
             self._layouts.append(([tr.rect for tr in tracks], leaving))

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QPoint, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from .. import win32
@@ -161,7 +161,11 @@ class SubtitleOverlay(QWidget):
     # ------------------------------------------------------------- layout
     def _anchor(self) -> tuple[int, int]:
         if self.cfg.position and len(self.cfg.position) == 2:
-            return int(self.cfg.position[0]), int(self.cfg.position[1])
+            x, y = int(self.cfg.position[0]), int(self.cfg.position[1])
+            # Saved on a display that's gone, or before the scaling changed (logical pixels): it can
+            # be off every screen now, and the overlay would be drawn where nobody sees it.
+            if QGuiApplication.screenAt(QPoint(x, y - 1)) is not None:
+                return x, y
         g = screen_for_monitor(self.monitor).availableGeometry()
         return g.center().x(), g.bottom() - int(self.cfg.bottom_margin)
 
@@ -199,7 +203,13 @@ class SubtitleOverlay(QWidget):
         else:
             cx, bottom = self._anchor()
             if not self._move_mode or self._drag is None:
-                self.setGeometry(cx - W // 2, bottom - H, W, H)
+                x, y = cx - W // 2, bottom - H
+                on = QGuiApplication.screenAt(QPoint(cx, bottom - 1))
+                if on is not None:  # a long line near a screen edge: keep the whole box on that screen
+                    g = on.geometry()
+                    x = max(g.left(), min(x, g.left() + g.width() - W))
+                    y = max(g.top(), min(y, g.top() + g.height() - H))
+                self.setGeometry(x, y, W, H)
             else:
                 self.resize(W, H)
         if not self.isVisible():

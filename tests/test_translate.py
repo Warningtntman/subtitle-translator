@@ -414,3 +414,125 @@ def test_the_cpu_skips_the_gpu_warm_up(monkeypatch):
     monkeypatch.setattr(tr, "_chat", lambda user, retry_hint: "Hello")
     monkeypatch.setattr(tr, "warm_gpu", lambda: pytest.fail("the GPU warm-up ran on the CPU"))
     tr.warmup()
+
+
+# ------------------------------------------------------------------ 1.9.0
+class ScriptedTranslator(Translator):
+    """Replies with its name, or fails as told; ``hold`` keeps every line waiting until it is set."""
+
+    def __init__(self, name="fake", fail=None, hold=None):
+        self.name, self.fail, self.hold = name, fail, hold
+        self.contexts: dict[str, list[str]] = {}
+
+    def translate(self, text, context):
+        self.contexts[text] = list(context)
+        if self.hold is not None:
+            self.hold.wait(3)
+        if self.fail is not None:
+            raise self.fail
+        return f"{self.name}({text})"
+
+
+def test_switching_translator_translates_the_caption_on_screen_again():
+    """Switching translator while a line was up showed 'translation failed' until the next subtitle:
+    the old translator was closed under its request, and nobody asked the new one."""
+    hold = threading.Event()
+    svc, results, _ = make_service(ScriptedTranslator("old", fail=ConnectionResetError("closed"), hold=hold))
+    svc.submit("你好", 0)
+    svc.set_translator(ScriptedTranslator("new"))
+    assert wait_for(lambda: results)
+    hold.set()  # the old request fails now: not shown, the new translator has answered
+    time.sleep(0.2)
+    assert [r[:3] for r in results] == [("你好", "new(你好)", None)]
+    # a line that failed before the switch (no API key, say) is asked again too
+    svc.set_translator(ScriptedTranslator("broken", fail=TranslationError("no key")))
+    svc.submit("再见", 0)
+    assert wait_for(lambda: len(results) == 2) and results[1][2]
+    svc.set_translator(ScriptedTranslator("fixed"))
+    assert wait_for(lambda: len(results) == 3) and results[2][:3] == ("再见", "fixed(再见)", None)
+    svc.close()
+
+
+def test_a_line_submitted_while_the_last_one_translates_gets_it_as_context():
+    """Context lines were remembered when a translation finished, so with Claude or DeepSeek
+    taking a second or two, the next line was often sent without the one before it."""
+    hold = threading.Event()
+    tr = ScriptedTranslator(hold=hold)
+    svc, results, _ = make_service(tr)
+    svc.submit("第一句", 0)
+    svc.submit("第二句", 0)
+    assert wait_for(lambda: "第二句" in tr.contexts)
+    assert tr.contexts["第二句"] == ["第一句"]
+    hold.set()
+    svc.close()
+
+
+def test_translation_cache_is_saved_whole_and_retried_after_a_failed_save(tmp_path, monkeypatch):
+    """The cache file was truncated and rewritten in place: a crash mid-save lost every line."""
+    import json
+
+    import subtrans.translate.base as base
+
+    path = tmp_path / "translation_cache.json"
+    cache = TranslationCache(path)
+    cache.put("fake", "你好", "Hello")
+
+    def in_use(p, text):
+        raise PermissionError("in use by another program")
+
+    monkeypatch.setattr(base, "write_atomic", in_use)
+    cache.save()  # failed: still waiting to be saved
+    monkeypatch.undo()
+    cache.save()
+    assert json.loads(path.read_text(encoding="utf-8")) == {"fake|你好": "Hello"}
+    assert [p.name for p in tmp_path.iterdir()] == ["translation_cache.json"]  # no temporary file left
+
+
+def test_requests_to_the_local_model_skip_any_proxy():
+    from subtrans.translate.backends import http_session
+
+    assert http_session(local=True).trust_env is False
+    assert http_session().trust_env is True  # online translators still use the system proxy
+
+
+def test_settings_dialog_keeps_the_monitor_of_an_unplugged_screen():
+    """Monitor 2 unplugged: the dialog shows monitor 1, and OK for an unrelated change saved
+    monitor 1 for good."""
+    from PySide6.QtWidgets import QApplication
+
+    from subtrans.config import load_config
+    from subtrans.ui.settings_dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    cfg = load_config(use_state=False)
+    cfg.capture.monitor = 2
+    dlg = SettingsDialog(cfg, ["1: 1920x1080"], None, cache_lines=lambda: 0, clear_cache=lambda parent: None)
+    dlg.apply()
+    assert cfg.capture.monitor == 2
+    dlg.deleteLater()
+    cfg.capture.monitor = 1
+    dlg = SettingsDialog(cfg, ["1: 1920x1080", "2: 2560x1440"], None, cache_lines=lambda: 0,
+                         clear_cache=lambda parent: None)
+    dlg.monitor.setCurrentIndex(1)
+    assert dlg.apply()["capture"] and cfg.capture.monitor == 2  # picked in the dialog: saved
+    dlg.deleteLater()
+
+
+def test_overlay_saved_off_every_screen_goes_back_to_the_default_place():
+    """A position saved at another display scaling, or on a display that's gone, put the overlay
+    where nobody could see it."""
+    from PySide6.QtWidgets import QApplication
+
+    from subtrans.config import load_config
+    from subtrans.ui.overlay import SubtitleOverlay
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    cfg = load_config(use_state=False).overlay
+    cfg.position = None
+    ov = SubtitleOverlay(cfg, 1)
+    default = ov._anchor()
+    cfg.position = [default[0], default[1] + 20000]  # below every screen
+    assert ov._anchor() == default
+    cfg.position = [default[0] - 50, default[1] - 100]  # on a screen: kept
+    assert ov._anchor() == (default[0] - 50, default[1] - 100)
+    ov.deleteLater()

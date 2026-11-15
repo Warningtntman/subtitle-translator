@@ -18,16 +18,20 @@ _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) subtitle-translator"
 _local = threading.local()
 
 
-def http_session():
+def http_session(local: bool = False):
     """One kept-alive requests.Session per thread. Reusing the connection skips a TCP + TLS
-    handshake per subtitle line (measured: ~1.7 s -> ~0.6-1.1 s for MyMemory)."""
+    handshake per subtitle line (measured: ~1.7 s -> ~0.6-1.1 s for MyMemory).
+    ``local``: for the model server on 127.0.0.1, which never goes through a proxy set in Windows
+    or the environment (a VPN's proxy that doesn't exempt 127.* would get every request)."""
     import requests
 
-    s = getattr(_local, "session", None)
+    name = "local_session" if local else "session"
+    s = getattr(_local, name, None)
     if s is None:
         s = requests.Session()
         s.headers["User-Agent"] = _UA
-        _local.session = s
+        s.trust_env = not local
+        setattr(_local, name, s)
     return s
 
 

@@ -199,7 +199,7 @@ class LocalLLMTranslator(Translator):
         Nothing is reused from earlier prompts here (the server also remembers older ones), so exactly
         that many tokens are processed. Returns the sizes the server reports it processed."""
         port = self._ensure_server()
-        sess = http_session()
+        sess = http_session(local=True)
         base = f"http://127.0.0.1:{port}"
         tokens = sess.post(f"{base}/tokenize", json={"content": "我们明天早上八点在学校门口见面吧。" * 40},
                            timeout=10).json()["tokens"]
@@ -233,14 +233,14 @@ class LocalLLMTranslator(Translator):
                                           cwd=str(self.exe.parent))
             _JOB.assign(self._proc)
             threading.Thread(target=self._drain, args=(self._proc,), daemon=True).start()
-            sess = http_session()
+            sess = http_session(local=True)
             while time.monotonic() - t0 < c.start_timeout_s:
                 if self._proc.poll() is not None:
                     tail = "".join(self._log_tail[-8:]).strip()
                     self._proc = None
                     raise TranslationError(f"llama-server exited during start-up: {tail[-400:]}")
                 try:
-                    if sess.get(f"http://127.0.0.1:{port}/health", timeout=1).status_code == 200:
+                    if sess.get(f"http://127.0.0.1:{port}/health", timeout=(0.2, 1)).status_code == 200:
                         self._port = port
                         log.info("local model ready in %.1fs (%s, %s, port %d)", time.monotonic() - t0,
                                  self.model.name, f"GPU, {c.gpu_layers} layers" if c.gpu_layers > 0
@@ -311,7 +311,7 @@ class LocalLLMTranslator(Translator):
 
     def _chat(self, user: str, retry_hint: bool) -> str:
         port = self._ensure_server()
-        r = http_session().post(f"http://127.0.0.1:{port}/v1/chat/completions",
+        r = http_session(local=True).post(f"http://127.0.0.1:{port}/v1/chat/completions",
                                 json=self.request_body(user, retry_hint), timeout=self.cfg.request_timeout_s)
         r.raise_for_status()
         return r.json()["choices"][0]["message"].get("content") or ""

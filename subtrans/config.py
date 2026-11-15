@@ -11,6 +11,7 @@ import copy
 import dataclasses
 import json
 import logging
+import os
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -240,6 +241,7 @@ class Config:
     # not dataclass fields that get serialised:
     _state: dict = field(default_factory=dict, repr=False, compare=False)
     _state_path: Path | None = field(default=None, repr=False, compare=False)
+    _saved_text: str | None = field(default=None, repr=False, compare=False)  # what state.json holds
 
     # ----------------------------------------------------------- overrides
     def set(self, dotted: str, value: Any) -> None:
@@ -267,17 +269,33 @@ class Config:
         return obj
 
     def save_state(self) -> None:
+        """Write the overrides to state.json, if they changed. The UI thread and the scanning
+        thread (lock / unlock) both save, so the whole write happens under the lock."""
         if self._state_path is None:
             return
-        try:
-            with _STATE_LOCK:
-                text = json.dumps(self._state, indent=2, ensure_ascii=False)
-            self._state_path.write_text(text, encoding="utf-8")
-        except OSError as e:
-            log.warning("could not save %s: %s", self._state_path, e)
+        with _STATE_LOCK:
+            text = json.dumps(self._state, indent=2, ensure_ascii=False)
+            if text == self._saved_text:
+                return
+            try:
+                write_atomic(self._state_path, text)
+                self._saved_text = text
+            except OSError as e:
+                log.warning("could not save %s: %s", self._state_path, e)
 
 
 _STATE_LOCK = threading.RLock()
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text``. Written to a temporary file first and swapped in, so a crash
+    or power cut mid-write leaves the old file or the new one, never a truncated one."""
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
 
 
 def _merge_into(obj: Any, data: dict, path: str = "") -> None:
@@ -298,6 +316,9 @@ def _merge_into(obj: Any, data: dict, path: str = "") -> None:
             merged = dict(cur)
             merged.update(value)
             setattr(obj, key, merged)
+        elif isinstance(cur, str) and isinstance(value, bool):
+            # YAML reads a bare on / off (or yes / no) as true / false: "danmaku: off" means "off"
+            setattr(obj, key, "on" if value else "off")
         else:
             setattr(obj, key, value)
 

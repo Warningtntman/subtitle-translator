@@ -307,9 +307,10 @@ def test_window_switch_resets_positions_but_keeps_text_memory():
     from subtrans.engine import SubtitleEngine
 
     eng = SubtitleEngine(Config(), ocr=None)
-    page = [box(100, 60 * k, 400, 60 * k + 40, f"页面文字{k}") for k in range(12)]
-    eng.tracker.associate(page, FRAME, 0.0)
-    eng.tracker.update(page, 0.0)
+    for t in (0.0, 0.4):  # on screen for two scans: text that stands still
+        page = [box(100, 60 * k, 400, 60 * k + 40, f"页面文字{k}") for k in range(12)]
+        eng.tracker.associate(page, FRAME, t)
+        eng.tracker.update(page, t)
     eng.tracker.static_mem["十分钟学会做红烧肉"] = 0.0
     other_window = [box(900, 30 + 70 * k, 1500, 30 + 70 * k + 30, f"别的窗口{k}") for k in range(12)]
     assert eng._check_layout(other_window) is True
@@ -661,19 +662,40 @@ def test_switching_back_to_the_video_page_restores_its_video_area():
 
     eng = SubtitleEngine(Config(), ocr=None)
     eng.diff.small(np.zeros((1080, 1920, 3), np.uint8))  # sets the frame size / scale
-    page = [box(100, 60 * k, 400, 60 * k + 40, f"页面文字{k}") for k in range(12)]
-    eng.tracker.associate(page, FRAME, 0.0)
-    eng.tracker.update(page, 0.0)
+    for t in (0.0, 0.4):
+        page = [box(100, 60 * k, 400, 60 * k + 40, f"页面文字{k}") for k in range(12)]
+        eng.tracker.associate(page, FRAME, t)
+        eng.tracker.update(page, t)
     eng.diff.restore((150, 200, 1350, 875))  # video area known on the page
     chat = [box(900, 30 + 70 * k, 1500, 30 + 70 * k + 30, f"别的窗口{k}") for k in range(12)]
     assert eng._check_layout(chat) is True  # another window in front
     assert eng.diff.video_rect() is None
-    eng.tracker.associate(chat, FRAME, 0.4)
-    eng.tracker.update(chat, 0.4)
+    eng.tracker.associate(chat, FRAME, 0.8)
+    eng.tracker.update(chat, 0.8)
     page2 = [box(100, 60 * k, 400, 60 * k + 40, f"页面文字{k}") for k in range(12)]
-    assert eng._check_layout(page2) is True  # back to the page
+    assert eng._check_layout(page2) is True  # back to the page after one scan of the other window
     x0, y0, x1, y1 = eng.diff.video_rect()
     assert abs(x0 - 150) < 10 and abs(y1 - 875) < 10
+
+
+def test_fast_danmaku_in_fullscreen_is_not_a_layout_change():
+    """In a fullscreen video with heavy danmaku and little other text, danmaku moving more than a
+    third of its length between scans never lines up with itself, which looked like a new screen
+    layout on every scan; the reset each time kept every subtitle from being confirmed."""
+    from subtrans.config import Config
+    from subtrans.engine import SubtitleEngine
+
+    eng = SubtitleEngine(Config(), ocr=None)
+    for k in range(6):  # 160 px per 0.55 s scan: crosses a 1920 px screen in about 7 s
+        boxes = [box(60, 1040, 200, 1065, "静态界面0"), box(260, 1040, 400, 1065, "静态界面1"),
+                 box(660, 930, 1260, 980, "我们明天早上八点见面吧")]
+        boxes += [box(1500 - 160 * k - 37 * r, 40 + 45 * r, 1800 - 160 * k - 37 * r, 72 + 45 * r, f"弹幕{r}哈哈哈")
+                  for r in range(12)]
+        assert eng._check_layout(boxes) is False, k
+        eng.tracker.associate(boxes, FRAME, 0.55 * k)
+        eng.tracker.update(boxes, 0.55 * k)
+    other_window = [box(900, 30 + 70 * k, 1500, 30 + 70 * k + 30, f"别的窗口{k}") for k in range(12)]
+    assert eng._check_layout(other_window) is True  # leaving the video is still noticed
 
 
 def test_lone_exclamation_is_a_caption_but_other_single_characters_are_not():
@@ -862,3 +884,66 @@ def test_page_seen_before_is_recognised_across_search_scales():
     assert _same_layout(now, old)
     other = [(600, 600, 900, 640), (600, 700, 900, 740), (50, 50, 300, 80)]  # a different window
     assert not _same_layout(other, old)
+
+
+# ------------------------------------------------------------------ 1.9.0 scanning speed
+def test_short_caption_change_on_a_still_scene_is_scanned_right_away():
+    """The 320 px change check missed a short line of small captions changing on a still scene
+    (你好 -> 再见 at 3% of a 1920x1080 screen), so the new line waited up to 2 s for a scan."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    from subtrans.config import Config
+    from subtrans.engine import SubtitleEngine
+
+    font = ImageFont.truetype(r"C:\Windows\Fonts\msyh.ttc", 32)
+
+    def frame(text):
+        img = Image.new("RGB", (1920, 1080), (90, 90, 90))
+        d = ImageDraw.Draw(img)
+        d.text(((1920 - d.textlength(text, font=font)) / 2, 918), text, font=font, fill=(255, 255, 255),
+               stroke_width=2, stroke_fill=(0, 0, 0))
+        return np.array(img)[:, :, ::-1].copy()
+
+    class NoText:
+        two_stage_available = True
+        last_timings: dict = {}
+
+        def detect(self, frame):
+            return []
+
+        def recognize(self, frame, boxes):
+            pass
+
+    eng = SubtitleEngine(Config(), NoText())
+    assert eng.process(frame("你好"), t=0.0).ocr_ran
+    assert not eng.process(frame("你好"), t=0.3).ocr_ran  # nothing changed: no scan
+    assert not eng.diff.changed_since_ocr(eng.diff.small(frame("再见")))  # too small for the 320 px copy
+    assert eng.process(frame("再见"), t=0.6).ocr_ran
+
+
+def test_full_width_video_is_searched_in_one_pass():
+    """Fullscreen (or a player as wide as the screen): the crop around the video was searched at
+    the same scale as the whole screen anyway, and the extra pass over a small copy of the screen
+    cost ~70 ms a scan."""
+    from subtrans.config import Config
+    from subtrans.engine import SubtitleEngine
+
+    class Recorder:
+        two_stage_available = True
+        last_timings: dict = {}
+
+        def __init__(self):
+            self.shapes = []
+
+        def detect(self, frame):
+            self.shapes.append(frame.shape[:2])
+            return []
+
+    ocr = Recorder()
+    eng = SubtitleEngine(Config(), ocr)
+    f = np.zeros((1504, 2256, 3), np.uint8)
+    eng._detect(f, (0, 117, 2256, 1386))  # a 16:9 video fullscreen on a 3:2 laptop screen
+    assert ocr.shapes == [(1504, 2256)]
+    ocr.shapes.clear()
+    eng._detect(f, (100, 200, 1500, 990))  # a player on the page: the crop, then the small copy
+    assert len(ocr.shapes) == 2 and ocr.shapes[0] != (1504, 2256)

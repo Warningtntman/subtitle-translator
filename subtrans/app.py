@@ -389,7 +389,8 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
             # matched like the cache: an early translation of a first reading ("你好，世界！")
             # answers the confirmed one ("你好世界") too
             key = normalize(src)
-            hit = [c for c in self.captions.values() if normalize(c["src"]) == key and c["out"] is None]
+            # (a failed one too: after a translator switch the new translator is asked again)
+            hit = [c for c in self.captions.values() if normalize(c["src"]) == key and (c["out"] is None or c["err"])]
             if not hit:
                 return  # that caption has moved on already
             secs = time.monotonic() - hit[0]["t0"]
@@ -414,7 +415,8 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
                 self.debug_view.set_snapshot(snap)
 
         def on_status(self, s: str) -> None:
-            if s == self._last_status:
+            # answers to a key press are shown every time ("can't lock yet" twice in a row too)
+            if s == self._last_status and not s.startswith(("locked", "unlocked", "can't", "already")):
                 return
             self._last_status = s
             self.tray.setToolTip(f"Subtitle Translator {VERSION} - {s}"[:127])
@@ -602,11 +604,14 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
                         for i, m in enumerate(s.monitors) if i > 0]
             dlg = SettingsDialog(self.cfg, mons, self.window if self.window.isVisible() else None,
                                  cache_lines=lambda: len(self.service.cache), clear_cache=self.clear_cache)
+            monitor = self.cfg.capture.monitor
             if dlg.exec():
                 changed = dlg.apply()
-                if changed["capture"]:
+                if self.cfg.capture.monitor != monitor:  # interval and method apply on the next scan
                     for ov in self.overlays():
                         ov.set_monitor(self.cfg.capture.monitor)
+                    if self.cfg.capture.source == "screen":
+                        self.cfg.set("lock.locked_rect", None)  # a band on the old monitor
                     self.pipeline.reset()
                 if changed["translator"]:
                     self.service.set_translator(self._make_translator())

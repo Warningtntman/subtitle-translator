@@ -25,6 +25,7 @@ class SettingsDialog(QDialog):
         self.monitor = QComboBox()
         self.monitor.addItems(monitors)
         self.monitor.setCurrentIndex(max(0, min(cfg.capture.monitor - 1, len(monitors) - 1)))
+        self._monitor_shown = self.monitor.currentIndex()  # may differ from the setting if one is unplugged
         form.addRow("Monitor (whole-screen capture)", self.monitor)
 
         self.interval = QDoubleSpinBox()
@@ -151,7 +152,8 @@ class SettingsDialog(QDialog):
                 c.set(key, value)
                 changed[group] = True
 
-        put("capture.monitor", self.monitor.currentIndex() + 1, "capture")
+        if self.monitor.currentIndex() != self._monitor_shown:  # only when picked here
+            put("capture.monitor", self.monitor.currentIndex() + 1, "capture")
         put("capture.interval_s", round(self.interval.value(), 2), "capture")
         put("capture.method", self.method.currentData(), "capture")
         put("translate.backend", self.backend.currentText(), "translator")

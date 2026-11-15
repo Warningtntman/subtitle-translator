@@ -249,3 +249,29 @@ def test_switching_the_gpu_in_settings_reloads_ocr_with_the_right_threads(monkey
     monkeypatch.setattr(pl, "make_ocr", broken)
     cfg.set("translate.local.gpu_layers", 99)
     assert pipe._reload_ocr(engine, 4) == 0 and engine.ocr == "ocr4"  # keeps the OCR that works, no retry loop
+
+
+# ------------------------------------------------------------------ 1.9.0 settings files
+def test_state_json_is_replaced_whole_and_only_when_it_changed(tmp_path, monkeypatch):
+    """state.json was truncated and rewritten in place every minute, by two threads: a crash
+    mid-write lost the overlay position, locked region and every Settings choice."""
+    import subtrans.config as config
+
+    cfg = load_config(tmp_path / "config.yaml", tmp_path / "state.json")
+    writes = []
+    real = config.write_atomic
+    monkeypatch.setattr(config, "write_atomic", lambda p, text: (writes.append(text), real(p, text)))
+    cfg.set("overlay.font_size", 30)
+    cfg.save_state()
+    cfg.save_state()  # nothing changed since: the minute timer doesn't write it again
+    assert len(writes) == 1
+    assert json.loads((tmp_path / "state.json").read_text(encoding="utf-8")) == {"overlay": {"font_size": 30}}
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]  # no temporary file left
+
+
+def test_danmaku_off_in_config_yaml_means_off(tmp_path):
+    """YAML reads a bare off / on as false / true, which matched neither and silently meant auto."""
+    path = tmp_path / "config.yaml"
+    for word in ("off", "on", "auto"):
+        path.write_text(f"heuristics:\n  danmaku: {word}\n", encoding="utf-8")
+        assert load_config(path, tmp_path / "state.json").heuristics.danmaku == word
