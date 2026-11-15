@@ -112,7 +112,7 @@ translate:
                             # or models/hy-mt2-1.8b/Hy-MT2-1.8B-Q4_K_M.gguf: better translations, ~0.14 s slower
                             # or models/index-translate-2b/Index-Translate-2B.Q4_K_M.gguf: best, ~0.8 s slower
                             # per line (get them with get_local_model.py hy-mt2 / index; pick in the control window)
-    threads: 4              # CPU threads for the model (OCR also drops to 4 when this backend is chosen at start)
+    threads: 4              # CPU threads for the model (OCR also drops to 4 while this backend runs on the CPU)
     gpu_layers: 0           # >0 = run on the GPU via Vulkan (99 = all layers); slower than the CPU on a Radeon 840M,
                             # much faster on a dedicated card. Settings has a checkbox that saves it for one PC only.
     context_size: 2048

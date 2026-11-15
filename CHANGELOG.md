@@ -2,6 +2,11 @@
 
 The version is in `subtrans/version.py` and shows in the control window's title bar, the tray tooltip and the first line the app writes to `subtrans.log`. `python run.py --version` prints it. When a newer version has been saved to disk while the app is running, the control window says so: restart the app to use it.
 
+## 1.8.2 - 2026-11-14
+
+- **The GPU warm-up covers every size of work a line needs**: llama.cpp's Vulkan build compiles GPU code for each size of work the first time it meets it, which is what stalled lines for 7–14 s before 1.8.1. The warm-up line only covered one size. After the first line, the unchanged start of the prompt is reused and only the rest is processed: 5–28 tokens for Qwen's 167 test captions where the warm-up line was 52, and 1–8 tokens for 90 of Hy-MT2's, where it was 21 (Index-Translate, at 82–110 against 82, was already covered). On the GPU the warm-up now also processes pieces of every size from 1 to 8 tokens, each of which needs its own GPU code, and a spread up to 256, before the first caption instead of in the middle of a video. NVIDIA's driver keeps compiled code until its next update, which is why the stall hadn't shown on the PC that ran the benchmark; after a driver update it would have. On the Radeon 840M the extra warm-up takes about 3 s in the background; the CPU is unchanged.
+- **Switching the GPU checkbox while the app runs also sets OCR's thread count**: OCR picked its thread count once, at start-up, so turning the GPU off mid-session left OCR on its full count next to the model's 4 CPU threads until a restart. OCR is now rebuilt with the right count when the translator moves to or from the CPU (choosing or leaving the local translator, too), which pauses scanning for about a second. What the app has learnt about the screen is kept.
+
 ## 1.8.1 - 2026-11-13
 
 - **No more 7–14 s stalls on the GPU**: when 3 captions came in together, Index-Translate on the GPU took 11.4 s for all three, and the next line waited behind them (6.9 s in the control window). llama.cpp batched the lines, and its Vulkan backend compiles the GPU code for each batch size the first time that size comes up. On the GPU the model now takes one line at a time (`--parallel 1`): 3 lines at once finish in 0.2–0.35 s, and nothing needs compiling after the start-up warm-up. The CPU is unchanged.

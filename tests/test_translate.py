@@ -389,3 +389,28 @@ def test_settings_dialog_status_wraps_long_paths():
     assert "llama-server.exe" in text and "such" in text
     assert all(text[i + 1] == "\u200b" for i, ch in enumerate(text) if ch in "\\/")  # a break after each
     dlg.deleteLater()
+
+
+@pytest.mark.skipif(not LocalLLMTranslator(LocalCfg()).available()[0], reason="local model not downloaded")
+def test_gpu_warm_up_processes_every_small_piece_size_exactly():
+    """llama.cpp's Vulkan build compiles GPU code per size of work; the warm-up must hit each size,
+    not have most of it reused from earlier prompts (the server remembers older prompts too)."""
+    tr = LocalLLMTranslator(LocalCfg(gpu_layers=99))  # without a usable GPU llama.cpp runs it on the CPU
+    try:
+        tr._ensure_server()
+        tr._chat("你好", retry_hint=False)
+        assert tr.warm_gpu() == list(LocalLLMTranslator.GPU_WARM_SIZES)
+        assert set(range(1, 9)) <= set(LocalLLMTranslator.GPU_WARM_SIZES)
+        out = tr.translate("等一下，你刚才说什么？", [])  # still translates after it
+        assert out and all(ord(ch) < 0x3000 for ch in out), out
+    finally:
+        tr.close()
+
+
+def test_the_cpu_skips_the_gpu_warm_up(monkeypatch):
+    tr = LocalLLMTranslator(LocalCfg(gpu_layers=0))
+    monkeypatch.setattr(tr, "available", lambda: (True, ""))
+    monkeypatch.setattr(tr, "_ensure_server", lambda: 1234)
+    monkeypatch.setattr(tr, "_chat", lambda user, retry_hint: "Hello")
+    monkeypatch.setattr(tr, "warm_gpu", lambda: pytest.fail("the GPU warm-up ran on the CPU"))
+    tr.warmup()

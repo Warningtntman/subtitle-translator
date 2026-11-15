@@ -213,3 +213,39 @@ def test_a_closed_local_model_never_starts_its_server_again(monkeypatch):
     with pytest.raises(TranslationError):
         tr._ensure_server()
     assert started == []
+
+
+# ------------------------------------------------------------------ OCR threads follow the translator
+def test_ocr_threads_follow_where_the_local_model_runs():
+    from subtrans.pipeline import ocr_threads
+
+    cfg = load_config(use_state=False)
+    cfg.translate.backend, cfg.translate.local.gpu_layers = "local", 0
+    assert ocr_threads(cfg) == 4  # shares the CPU with the model
+    cfg.translate.local.gpu_layers = 99
+    assert ocr_threads(cfg) == 0  # model on the GPU: onnxruntime's default
+    cfg.translate.backend, cfg.translate.local.gpu_layers = "google", 0
+    assert ocr_threads(cfg) == 0
+    cfg.ocr.threads = 6
+    assert ocr_threads(cfg) == 6  # set by hand: always that
+
+
+def test_switching_the_gpu_in_settings_reloads_ocr_with_the_right_threads(monkeypatch):
+    """OCR picked its thread count once at start-up, so turning the GPU off mid-session left OCR on
+    the default count next to the model's 4 threads until the app was restarted."""
+    import subtrans.pipeline as pl
+
+    made = []
+    monkeypatch.setattr(pl, "make_ocr", lambda cfg, threads: made.append(threads) or f"ocr{threads}")
+    cfg = load_config(use_state=False)
+    cfg.translate.backend, cfg.translate.local.gpu_layers = "local", 99
+    pipe = Pipeline(cfg, lambda *a: None)
+    engine = MagicMock()
+    cfg.set("translate.local.gpu_layers", 0)  # what the Settings checkbox does
+    assert pipe._reload_ocr(engine, 0) == 4 and engine.ocr == "ocr4" and made == [4]
+
+    def broken(cfg, threads):
+        raise RuntimeError("no memory")
+    monkeypatch.setattr(pl, "make_ocr", broken)
+    cfg.set("translate.local.gpu_layers", 99)
+    assert pipe._reload_ocr(engine, 4) == 0 and engine.ocr == "ocr4"  # keeps the OCR that works, no retry loop

@@ -178,6 +178,38 @@ class LocalLLMTranslator(Translator):
         if ok:
             self._ensure_server()
             self._chat("你好", retry_hint=False)  # first request is slower; pay for it now
+            if self.cfg.gpu_layers > 0:
+                try:
+                    t0 = time.monotonic()
+                    self.warm_gpu()
+                    log.info("GPU warm-up done in %.1fs", time.monotonic() - t0)
+                except Exception as e:  # noqa: BLE001 - lines still translate, a first one may stall
+                    log.warning("GPU warm-up incomplete: %s", e)
+
+    # Sizes (in tokens) of the piece of a prompt the model processes at once that warm_gpu() covers.
+    GPU_WARM_SIZES = (*range(1, 9), 12, 16, 24, 32, 48, 64, 96, 128, 192, 256)
+
+    def warm_gpu(self) -> list[int]:
+        """llama.cpp's Vulkan backend builds GPU code for each size of work the first time it meets
+        it, which can hold a line up for seconds (NVIDIA's driver then keeps it on disk until the next
+        driver update). After the first line, the unchanged start of the prompt is reused and only the
+        rest is processed: 5-28 tokens for Qwen's test captions where the warm-up line was 52, and
+        1-8 tokens for half of Hy-MT2's, where it was 21. So process pieces of every size up to 8 tokens,
+        each of which gets its own GPU code, and a spread above that, now instead of mid-video.
+        Nothing is reused from earlier prompts here (the server also remembers older ones), so exactly
+        that many tokens are processed. Returns the sizes the server reports it processed."""
+        port = self._ensure_server()
+        sess = http_session()
+        base = f"http://127.0.0.1:{port}"
+        tokens = sess.post(f"{base}/tokenize", json={"content": "我们明天早上八点在学校门口见面吧。" * 40},
+                           timeout=10).json()["tokens"]
+        done = []
+        for n in self.GPU_WARM_SIZES:
+            r = sess.post(f"{base}/completion", json={"prompt": tokens[:n], "n_predict": 1, "cache_prompt": False},
+                          timeout=self.cfg.start_timeout_s)
+            r.raise_for_status()
+            done.append(r.json().get("timings", {}).get("prompt_n", -1))
+        return done
 
     def _ensure_server(self) -> int:
         with self._lock:

@@ -44,6 +44,23 @@ class DebugSnapshot:
     ocr_ran: bool = True
 
 
+def ocr_threads(cfg: Config) -> int:
+    """OCR's thread count (0 = onnxruntime's default). With the local translator on the CPU, OCR
+    and the model share it: 4 threads each measured best. On the GPU the model leaves the CPU to OCR."""
+    shares_cpu = cfg.translate.backend == "local" and cfg.translate.local.gpu_layers <= 0
+    return cfg.ocr.threads or (4 if shares_cpu else 0)
+
+
+def make_ocr(cfg: Config, threads: int) -> OcrEngine:
+    o = cfg.ocr
+    ocr = OcrEngine(det_limit_side_len=o.det_limit_side_len, det_limit_type=o.det_limit_type,
+                    box_thresh=o.box_thresh, unclip_ratio=o.unclip_ratio, text_score=o.text_score,
+                    threads=threads, use_directml=o.use_directml, trim_mixed_lines=o.trim_mixed_lines,
+                    rec_batch_num=o.rec_batch_num)
+    ocr.warmup()
+    return ocr
+
+
 def _kind(flags: set[str]) -> str:
     for k in ("subtitle", "moving", "static", "pattern", "unread"):
         if k in flags:
@@ -113,18 +130,10 @@ class Pipeline:
     # -------------------------------------------------------------- worker
     def _run(self) -> None:
         cfg = self.cfg
-        o = cfg.ocr
         self.on_status("loading OCR models...")
         try:
-            # With the local translator on the CPU, OCR and the model share it: 4 threads each measured
-            # best. On the GPU the model leaves the CPU to OCR.
-            shares_cpu = cfg.translate.backend == "local" and cfg.translate.local.gpu_layers <= 0
-            threads = o.threads or (4 if shares_cpu else 0)
-            ocr = OcrEngine(det_limit_side_len=o.det_limit_side_len, det_limit_type=o.det_limit_type,
-                            box_thresh=o.box_thresh, unclip_ratio=o.unclip_ratio, text_score=o.text_score,
-                            threads=threads, use_directml=o.use_directml, trim_mixed_lines=o.trim_mixed_lines,
-                            rec_batch_num=o.rec_batch_num)
-            ocr.warmup()
+            threads = ocr_threads(cfg)
+            ocr = make_ocr(cfg, threads)
         except Exception as e:  # noqa: BLE001
             log.exception("OCR init failed")
             self.on_status(f"OCR failed to start: {e}")
@@ -144,6 +153,8 @@ class Pipeline:
                 t0 = time.monotonic()
                 try:
                     self._handle_commands(engine, cap, sampler, state)
+                    if ocr_threads(cfg) != threads:  # the translator moved to or from the CPU in Settings
+                        threads = self._reload_ocr(engine, threads)
                     if self.paused:
                         time.sleep(0.1)
                         continue
@@ -193,6 +204,18 @@ class Pipeline:
             self.on_status("pipeline crashed - see log")
         finally:
             cap.close()
+
+    def _reload_ocr(self, engine: SubtitleEngine, threads: int) -> int:
+        """Rebuild OCR with the thread count the translator now calls for (about 1 s without scans).
+        The engine keeps what it has learnt about the screen. Returns the thread count in use."""
+        want = ocr_threads(self.cfg)
+        try:
+            engine.ocr = make_ocr(self.cfg, want)
+        except Exception:  # noqa: BLE001 - keep the OCR that works
+            log.exception("could not reload OCR with %d threads", want)
+            return want  # don't retry every scan; the old OCR keeps running
+        log.info("OCR reloaded with %s threads", want or "default")
+        return want
 
     def _clear_all(self, state: CaptionSlots) -> None:
         for slot in state.clear_all():
