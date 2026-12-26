@@ -18,6 +18,7 @@ from .capture import Capturer, Rect
 from .config import Config
 from .engine import CaptionSlots, FrameResult, LockSampler, SubtitleEngine
 from .ocr import OcrEngine
+from .tracker import iou
 
 log = logging.getLogger(__name__)
 
@@ -44,11 +45,15 @@ class DebugSnapshot:
     ocr_ran: bool = True
 
 
+def shares_cpu(cfg: Config) -> bool:
+    """The local translation model runs on the CPU, next to OCR."""
+    return cfg.translate.backend == "local" and cfg.translate.local.gpu_layers <= 0
+
+
 def ocr_threads(cfg: Config) -> int:
     """OCR's thread count (0 = onnxruntime's default). With the local translator on the CPU, OCR
     and the model share it: 4 threads each measured best. On the GPU the model leaves the CPU to OCR."""
-    shares_cpu = cfg.translate.backend == "local" and cfg.translate.local.gpu_layers <= 0
-    return cfg.ocr.threads or (4 if shares_cpu else 0)
+    return cfg.ocr.threads or (4 if shares_cpu(cfg) else 0)
 
 
 def make_ocr(cfg: Config, threads: int) -> OcrEngine:
@@ -56,7 +61,9 @@ def make_ocr(cfg: Config, threads: int) -> OcrEngine:
     ocr = OcrEngine(det_limit_side_len=o.det_limit_side_len, det_limit_type=o.det_limit_type,
                     box_thresh=o.box_thresh, unclip_ratio=o.unclip_ratio, text_score=o.text_score,
                     threads=threads, use_directml=o.use_directml, trim_mixed_lines=o.trim_mixed_lines,
-                    rec_batch_num=o.rec_batch_num)
+                    rec_batch_num=o.rec_batch_num,
+                    # reading 4 boxes at once makes the model beside it 15% slower, 2 at once 3%
+                    at_once=2 if shares_cpu(cfg) else 4)
     ocr.warmup()
     return ocr
 
@@ -69,11 +76,14 @@ def _kind(flags: set[str]) -> str:
 
 
 class Pipeline:
+    MASK_LINGER_S = 0.3  # one of our boxes taken down is blacked out this much longer: it takes a moment to go
+
     def __init__(self, cfg: Config, on_subtitle: Callable[[str, str, "SubRect | None", int], None],
                  on_debug: Callable[[DebugSnapshot], None] | None = None,
                  on_status: Callable[[str], None] | None = None,
                  on_prefetch: Callable[[str], None] | None = None) -> None:
-        """on_subtitle(text, kind, rect, slot): kind 'new' = new subtitle text, 'clear' = hide.
+        """on_subtitle(text, kind, rect, slot): kind 'new' = new subtitle text, 'move' = the same
+        text is somewhere else now, 'clear' = hide.
         rect = (x0, y0, x1, y1, line_height) of the subtitle on screen, physical px. slot = which
         caption (several can be on screen at once, see heuristics.max_captions).
         on_prefetch(text): a line that will probably be the next subtitle (translate it early)."""
@@ -85,11 +95,14 @@ class Pipeline:
         self.paused = False
         self.debug = False
         self._mask_rects: list[Rect] = []
+        self._masks_gone: list[tuple[Rect, float]] = []  # ...and those just removed, until when
         self._cmds: queue.Queue[str] = queue.Queue()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="pipeline", daemon=True)
         self.ready = threading.Event()
         self.last_result: FrameResult | None = None
+        # caption slot -> where on_subtitle was last told it is, and the capture source's origin then
+        self._told: dict[int, tuple[SubRect, tuple[int, int]]] = {}
 
     # ------------------------------------------------------------- control
     def start(self) -> None:
@@ -121,7 +134,14 @@ class Pipeline:
 
     def set_mask_rects(self, rects: list[Rect]) -> None:
         """Screen rects to black out before OCR (our own overlay, if capture exclusion failed)."""
+        until = time.monotonic() + self.MASK_LINGER_S
+        gone = [(r, until) for r in self._mask_rects if r not in rects]
+        self._masks_gone = [m for m in self._masks_gone if m[1] > time.monotonic()] + gone
         self._mask_rects = list(rects)
+
+    def _masks(self) -> list[Rect]:
+        now = time.monotonic()
+        return self._mask_rects + [r for r, until in self._masks_gone if until > now]
 
     @property
     def locked(self) -> bool:
@@ -131,18 +151,21 @@ class Pipeline:
     def _run(self) -> None:
         cfg = self.cfg
         self.on_status("loading OCR models...")
+        what = "OCR failed to start"
         try:
             threads = ocr_threads(cfg)
             ocr = make_ocr(cfg, threads)
+            what = "scanning failed to start"
+            engine = SubtitleEngine(cfg, ocr)  # e.g. a bad pattern in config.yaml
+            cap = Capturer(cfg.capture.method)
         except Exception as e:  # noqa: BLE001
-            log.exception("OCR init failed")
-            self.on_status(f"OCR failed to start: {e}")
+            log.exception(what)
+            self.on_status(f"{what}: {e}")
             return
-        engine = SubtitleEngine(cfg, ocr)
-        cap = Capturer(cfg.capture.method)
         state = CaptionSlots(cfg.subtitle)
         sampler = LockSampler(cfg.lock)
         last_rect: Rect | None = None
+        last_src: Rect | None = None
         last_desc = ""
         source_gone = False
         failures = 0
@@ -159,10 +182,10 @@ class Pipeline:
                         time.sleep(0.1)
                         continue
                     rect, src, desc, lock_on = cap.capture_rect(cfg.capture, cfg.lock, self.locked)
-                    if desc != last_desc:
-                        self.on_status(desc)
-                        last_desc = desc
                     if rect is None:
+                        if desc != last_desc:
+                            self.on_status(desc)
+                            last_desc = desc
                         if not source_gone:  # window closed or minimised: take its captions down
                             self._clear_all(state)
                             source_gone = True
@@ -172,13 +195,21 @@ class Pipeline:
                     if rect != last_rect:
                         engine.reset()
                         last_rect = rect
+                    if src != last_src:  # sightings are screen positions: they were in the old place
+                        sampler.clear()
+                        last_src = src
                     cap.method = cfg.capture.method  # can change in Settings while running
+                    masks = self._masks()
                     frame = cap.grab(rect)
+                    if desc != last_desc:  # only now: a failed grab's message stays until a grab works
+                        self.on_status(desc)
+                        last_desc = desc
                     if cap.notice:
                         self.on_status(cap.notice)
                         cap.notice = ""
-                    self._apply_mask(frame, rect)
-                    res = engine.process(frame, t0, debug=self.debug, locked=lock_on)
+                    self._apply_mask(frame, rect, masks)
+                    # a line waiting for its second look gets it now, not when the screen next changes
+                    res = engine.process(frame, t0, debug=self.debug, locked=lock_on, force=bool(state.pending()))
                     self.last_result = res
                     self._emit(res, rect, state, sampler, engine, src, t0, lock_on)
                     failures = 0
@@ -191,8 +222,7 @@ class Pipeline:
                         self.on_status(f"scan failed ({type(e).__name__}); retrying")
                         last_desc = ""  # say what's being scanned again once it works
                     if failures % 3 == 0:  # e.g. the monitors changed under the screen grabber
-                        cap.close()
-                        cap = Capturer(cfg.capture.method)
+                        cap = self._new_capturer(cap)
                     self._stop.wait(min(5.0, 0.5 * failures))
                     continue
                 interval = cfg.capture.locked_interval_s if lock_on else cfg.capture.interval_s
@@ -204,6 +234,18 @@ class Pipeline:
             self.on_status("pipeline crashed - see log")
         finally:
             cap.close()
+
+    def _new_capturer(self, old: Capturer) -> Capturer:
+        try:
+            new = Capturer(self.cfg.capture.method)
+        except Exception:  # noqa: BLE001 - try again later with the one we have
+            log.exception("could not replace the screen grabber")
+            return old
+        # The window being captured: its title may have changed since it was picked (the next video),
+        # so looking it up by that title again could find nothing, or another window.
+        new.window = old.window
+        old.close()
+        return new
 
     def _reload_ocr(self, engine: SubtitleEngine, threads: int) -> int:
         """Rebuild OCR with the thread count the translator now calls for (about 1 s without scans).
@@ -220,10 +262,13 @@ class Pipeline:
     def _clear_all(self, state: CaptionSlots) -> None:
         for slot in state.clear_all():
             self.on_subtitle("", "clear", None, slot)
+        self._told.clear()
 
-    def _apply_mask(self, frame: np.ndarray, rect: Rect) -> None:
+    def _apply_mask(self, frame: np.ndarray, rect: Rect, before: list[Rect]) -> None:
+        """Black out our own windows. ``before``: where they were when the grab began (it takes up to
+        60 ms, and a box may have come or gone meanwhile)."""
         l, t, w, h = rect
-        for ml, mt, mw, mh in self._mask_rects:
+        for ml, mt, mw, mh in before + self._masks():
             x0, y0 = max(0, ml - l), max(0, mt - t)
             x1, y1 = min(w, ml + mw - l), min(h, mt + mh - t)
             if x1 > x0 and y1 > y0:
@@ -233,12 +278,31 @@ class Pipeline:
               engine: SubtitleEngine, src: Rect | None, t: float, locked: bool) -> None:
         l, top = rect[0], rect[1]
         picks = res.picks
-        for slot, text, r in state.update([(p.text, p.rect, p.conf) for p in picks], t):
+        origin = (src[0], src[1]) if src else (l, top)
+
+        def on_screen(r) -> SubRect:
+            lh = next((p.line_height for p in picks if p.rect == r), 0.0)
+            return r[0] + l, r[1] + top, r[2] + l, r[3] + top, lh
+
+        for slot, text, r in state.update([(p.text, p.rect, p.conf) for p in picks], t, res.ocr_ran):
             if text:
-                lh = next((p.line_height for p in picks if p.rect == r), 0.0)
-                self.on_subtitle(text, "new", (r[0] + l, r[1] + top, r[2] + l, r[3] + top, lh), slot)
+                self._told[slot] = (on_screen(r), origin)
+                self.on_subtitle(text, "new", self._told[slot][0], slot)
             else:
+                self._told.pop(slot, None)
                 self.on_subtitle("", "clear", None, slot)
+        # A line that is still up can move: the window it is in was dragged, or the page scrolled.
+        # The box is found a few pixels off from scan to scan, so in a window that stayed put only a
+        # real move counts.
+        for slot, (was, was_origin) in list(self._told.items()):
+            st = state.slots.get(slot)
+            if st is None or not st.current or st.last_seen != t or st.current_rect is None:
+                continue
+            now = on_screen(st.current_rect)
+            if origin != was_origin or iou(now[:4], was[:4]) < 0.5:
+                now = (*now[:4], now[4] or was[4])
+                self._told[slot] = (now, origin)
+                self.on_subtitle(st.current, "move", now, slot)
         if res.ocr_ran and self.on_prefetch is not None:
             if res.pending_text:
                 self.on_prefetch(res.pending_text)  # seen once, confirmation comes next tick
@@ -284,11 +348,13 @@ class Pipeline:
             elif cmd == "reset":
                 engine.reset()
                 sampler.clear()
+                self.last_result = None
             elif cmd == "unlock":
                 cfg.set("lock.locked_rect", None)
                 cfg.set("lock.locked_relative_to_window", False)
                 cfg.save_state()
                 engine.reset()
+                self.last_result = None  # its video area is relative to the band: no use for a new lock
                 self.on_status("unlocked: scanning the whole source again")
             elif cmd == "lock":
                 if self.locked:

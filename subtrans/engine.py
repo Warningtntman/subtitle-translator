@@ -8,13 +8,13 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import cv2
 import numpy as np
 
 from .config import Config, LockCfg, SubtitleCfg
-from .dedupe import is_fragment, is_same, normalize, shared_share
+from .dedupe import has_cjk, is_fragment, is_same, normalize, shared_share
 from .framediff import FrameDiff
 from .ocr import OcrEngine, TextBox
 from .scoring import Scorer, SubtitlePick
@@ -71,6 +71,15 @@ def join_columns(boxes: list[TextBox]) -> list[TextBox]:
             if joined:
                 break
     return out
+
+
+def _copies(boxes: list[TextBox]) -> list[TextBox]:
+    """The boxes as detection found them: reading and scoring fill in and change the ones they get."""
+    return [replace(b, poly=b.poly.copy(), flags=set(b.flags), features=dict(b.features)) for b in boxes]
+
+
+def _same_pixels(a: np.ndarray, b: np.ndarray) -> bool:
+    return a.shape == b.shape and (a.size == 0 or cv2.norm(a, b, cv2.NORM_INF) == 0)
 
 
 def _same_layout(rects, old_rects) -> bool:
@@ -157,6 +166,10 @@ class SubtitleEngine:
         self._danmaku_t: float | None = None
         # full-size grey copies of where a new line is likely, from the last OCR pass: (rect, pixels)
         self._bands: list[tuple[tuple[int, int, int, int], np.ndarray]] = []
+        # what detection found last: in the whole frame (frame, video area, boxes), and on the page
+        # around the video (frame, crop around the video, boxes)
+        self._searched: tuple | None = None
+        self._page: tuple | None = None
 
     def reset(self) -> None:
         self.tracker.reset()
@@ -167,6 +180,7 @@ class SubtitleEngine:
         self.last_ocr_t = -1e9
         self._last_result = None
         self._bands = []
+        self._searched = self._page = None
 
     # Still scenes: the small copy that tells whether the screen changed is 320 px wide, where a
     # short line of small captions (你好 -> 再见, 是吗 -> 是的) changes fewer pixels than it takes.
@@ -247,7 +261,7 @@ class SubtitleEngine:
             boxes = self.ocr.full(frame)
             timings.update(self.ocr.last_timings)
             self._check_layout(boxes)
-            self.tracker.associate(boxes, frame, t)
+            self.tracker.associate(boxes, frame, t, right_edge=self._danmaku_edge(ref))
         else:
             cropped = video_known and ocfg.video_detect
             boxes = self._detect(frame, video if video_known else None)
@@ -262,17 +276,10 @@ class SubtitleEngine:
                     t_det = timings.get("det", 0.0)
                     boxes = self._detect(frame, video if video_known else None)
                     timings["det"] = t_det + self.ocr.last_timings.get("det", 0.0)
-            self.tracker.associate(boxes, frame, t)
+            self.tracker.associate(boxes, frame, t, right_edge=self._danmaku_edge(ref))
             frame_ref = (0.0, 0.0, float(w), float(h))
             self.scorer.prescore(boxes, ref, self.last_picks[:1], locked, alt_ref=None if ref == frame_ref else frame_ref)
             ranked = sorted(boxes, key=lambda b: b.score, reverse=True)
-            # The best few candidates are always re-read: a pixel hash can't be trusted to
-            # notice that a subtitle changed to another line of the same length.
-            top = ranked[: max(0, ocfg.always_recognize_top)]
-            for b in top:
-                if "reused" in b.flags:
-                    b.flags.discard("reused")
-                    b.text = None
             limit = ocfg.debug_max_rec if debug else ocfg.max_rec_candidates
             unread = [b for b in ranked if b.text is None]
             if video_known:
@@ -285,7 +292,11 @@ class SubtitleEngine:
                 inside.sort(key=lambda b: b.h, reverse=True)
                 ids = {id(b) for b in inside}
                 unread = inside + [b for b in unread if id(b) not in ids]
-            pending = unread[:limit]
+            # The best few by position come first whatever their size: with 8 danmaku a little taller
+            # than the caption on screen, the caption was never read.
+            best = [b for b in ranked[: max(0, ocfg.always_recognize_top)] if b.text is None]
+            ids = {id(b) for b in best}
+            pending = (best + [b for b in unread if id(b) not in ids])[: max(limit, len(best))]
             self.ocr.recognize(frame, pending)
             timings.update({k: v for k, v in self.ocr.last_timings.items() if k != "det"})
             timings["reused"] = sum(1 for b in boxes if "reused" in b.flags)
@@ -305,16 +316,29 @@ class SubtitleEngine:
         timings["total"] = time.perf_counter() - t_start
         res = FrameResult(t=t, frame_w=w, frame_h=h, ocr_ran=True, boxes=boxes, pick=pick, picks=picks, video_rect=video,
                           ref_rect=ref, timings=timings, pending_text=self.scorer.pending_text, quick=quick)
-        self._confirm_next = bool(self.scorer.pending_text) or any("new" in b.flags and "offcenter" not in b.flags
-                                                                    and b.score >= self.cfg.heuristics.min_score - 3
-                                                                    for b in boxes)
+        # (a box near the last caption isn't flagged "new", but off-centre it is looked at twice as well)
+        self._confirm_next = bool(self.scorer.pending_text) or any(
+            ("new" in b.flags or b.features.get("hits", 2) < 2) and "offcenter" not in b.flags
+            and ("new" in b.flags or "subtitle" not in b.flags) and b.score >= self.cfg.heuristics.min_score - 3
+            for b in boxes)
         self._last_result = res
         return res
 
     def _detect(self, frame: np.ndarray, video) -> list[TextBox]:
-        """Text boxes in the frame. With the video area known (ocr.video_detect), the video is
-        searched on its own, so it's shrunk far less than the whole screen would be (on a
-        2256x1504 screen: 91% instead of 57% of its size), and the page around it on a small copy."""
+        """Text boxes in the frame. If it's pixel for pixel the one searched last (a still screen's
+        regular scan, the second look at a new caption), they are the same boxes: comparing takes
+        1 ms, searching 100-300. (The frames kept here are the grabber's own copies, never reused.)"""
+        last = self._searched
+        if last is not None and last[1] == video and _same_pixels(last[0], frame):
+            self.ocr.last_timings = {"det": 0.0}
+        else:
+            last = self._searched = (frame, video, _copies(self._search(frame, video)))
+        return _copies(last[2])
+
+    def _search(self, frame: np.ndarray, video) -> list[TextBox]:
+        """With the video area known (ocr.video_detect), the video is searched on its own, so it's
+        shrunk far less than the whole screen would be (on a 2256x1504 screen: 91% instead of 57% of
+        its size), and the page around it on a small copy."""
         o = self.cfg.ocr
         if video is None or not o.video_detect:
             return join_columns(self.ocr.detect(frame))
@@ -328,19 +352,44 @@ class SubtitleEngine:
             # screen at once. The strips left over (letterbox bars, the page above) then come at
             # full size, and the pass over the small copy (~70 ms of a 570 ms scan) is saved.
             return join_columns(self.ocr.detect(frame))
-        inner =self.ocr.detect(np.ascontiguousarray(frame[y0:y1, x0:x1]))
+        crop = (x0, y0, x1, y1)
+        inner = self.ocr.detect(np.ascontiguousarray(frame[y0:y1, x0:x1]))
         t_det = self.ocr.last_timings.get("det", 0.0)
         for b in inner:
             b.poly = b.poly + np.array([x0, y0], dtype=np.float32)
-        f = min(1.0, float(o.page_detect_side) / max(h, w))
-        page = cv2.resize(frame, (max(1, int(w * f)), max(1, int(h * f))), interpolation=cv2.INTER_AREA) if f < 1 else frame
-        outer = self.ocr.detect(page)
-        t_det += self.ocr.last_timings.get("det", 0.0)
-        for b in outer:
-            b.poly = b.poly / np.float32(f)
-        kept = _join_cut_lines(inner, outer, (x0, y0, x1, y1), w, h)
+        outer = self._page_again(frame, crop, inner)
+        if outer is None:
+            f = min(1.0, float(o.page_detect_side) / max(h, w))
+            page = cv2.resize(frame, (max(1, int(w * f)), max(1, int(h * f))), interpolation=cv2.INTER_AREA) if f < 1 else frame
+            outer = self.ocr.detect(page)
+            t_det += self.ocr.last_timings.get("det", 0.0)
+            for b in outer:
+                b.poly = b.poly / np.float32(f)
+            self._page = (frame, crop, _copies(outer))
+        kept = _join_cut_lines(inner, outer, crop, w, h)
         self.ocr.last_timings = {"det": t_det}
         return join_columns(inner + kept)
+
+    def _page_again(self, frame: np.ndarray, crop, inner: list[TextBox]) -> list[TextBox] | None:
+        """The boxes around the video from the last time the page was searched, if nothing there has
+        changed since: while a video plays, the page around it mostly doesn't. None: search it."""
+        if self._page is None or self._page[1] != crop or self._page[0].shape != frame.shape:
+            return None
+        old, _, outer = self._page
+        x0, y0, x1, y1 = crop
+        h, w = frame.shape[:2]
+        e = EDGE_PX
+        for b in inner:  # a line cut off by the crop's edge: the page pass has to say how far it goes
+            bx0, by0, bx1, by1 = b.rect
+            if (x0 > 0 and bx0 <= x0 + e) or (y0 > 0 and by0 <= y0 + e) or (x1 < w and bx1 >= x1 - e) or (y1 < h and by1 >= y1 - e):
+                return None
+        for b in outer:  # ...as it did last time, and that line has gone
+            bx0, by0, bx1, by1 = b.rect
+            if (bx1 > x0 and bx0 < x1 and by1 > y0 and by0 < y1
+                    and (bx0 < x0 - e or by0 < y0 - e or bx1 > x1 + e or by1 > y1 + e)):
+                return None
+        around = (np.s_[:y0], np.s_[y1:], np.s_[y0:y1, :x0], np.s_[y0:y1, x1:])
+        return _copies(outer) if all(_same_pixels(old[s], frame[s]) for s in around) else None
 
     LAYOUT_MIN_STILL = 3  # text that stood still last scan, needed to tell a layout change from danmaku
 
@@ -397,6 +446,10 @@ class SubtitleEngine:
         if sum(1 for s in self.tracker.slides if t - s <= self.DANMAKU_WINDOW_S) >= self.DANMAKU_MIN_SLIDES:
             self._danmaku_t = t
 
+    def _danmaku_edge(self, ref: tuple[float, float, float, float]) -> float:
+        """Where danmaku comes in: the right edge of the video. Nowhere if the user says there is none."""
+        return float("inf") if self.cfg.heuristics.danmaku == "off" else ref[2]
+
     def _quick(self, t: float) -> bool:
         """Can the second-sighting wait (which guards against danmaku that hasn't moved yet) be
         skipped? heuristics.danmaku: "off" = yes, "on" = no, "auto" = when no danmaku was seen for
@@ -427,6 +480,7 @@ class SubtitleState:
         self.last_seen = -1e9
         self.shown_t = -1e9  # when the current line was shown
         self.conf: float | None = None  # OCR confidence (lowest character) of the reading shown
+        self.new_line = False  # the last text update() returned was a new line, not a better reading
         self._cand: str | None = None
         self._cand_n = 0
         self.cand_rect: tuple[int, int, int, int] | None = None
@@ -488,6 +542,21 @@ class SubtitleState:
             return False
         return shared_share(a, b) >= 0.9
 
+    SURE = 0.9  # confidence of a reading's least sure character
+
+    def _another_line(self, text: str, conf: float | None) -> bool:
+        """Other Chinese characters in the line's place, and every one of them as sure as those of the
+        line: 是吗 -> 是的, 我知道了 -> 我不知道. A misreading has a character that the OCR was unsure of, a
+        piece of the line has no characters of its own, and the line with danmaku against it has all of
+        the line's. (``conf`` is that of the Chinese characters: other letters may be misread.)"""
+        if conf is None or self.conf is None or min(conf, self.conf) < self.SURE:
+            return False
+        a, b = normalize(text), normalize(self.current)
+        return (len(a) >= 0.6 * len(b) and _chinese(a) != _chinese(b)
+                and not is_same(a, b, self.cfg.similarity_threshold)
+                and not is_fragment(a, b, 1.0)
+                and not (len(a) > len(b) and shared_share(a, b) >= 0.85))
+
     def classify(self, text: str, t: float, rect=None) -> str | None:
         """Is ``text`` the current line again? "whole" (same line, or a misread of it), "part"
         (a piece of it) or None (something else)."""
@@ -497,17 +566,27 @@ class SubtitleState:
             return None
         if is_same(text, self.current, self.cfg.similarity_threshold):
             return "whole"
-        if is_fragment(text, self.current):
+        if is_fragment(text, self.current) and (rect is None or self.current_rect is None
+                                                or _overlap(rect, self.current_rect) >= 0.5):
             return "part"
         return self._misread(text, t, rect)
 
     def update(self, text: str | None, t: float, rect: tuple[int, int, int, int] | None = None,
-               conf: float | None = None) -> str | None:
+               conf: float | None = None, looked: bool = True) -> str | None:
         """Returns new subtitle text, "" to clear, or None for no change. ``rect`` is where the
-        reading is on screen, ``conf`` the OCR's lowest character confidence for it (both optional)."""
+        reading is on screen, ``conf`` the OCR's lowest character confidence for it (both optional).
+        ``looked`` False: the screen hasn't changed, and this is the last reading once more."""
         c = self.cfg
         if text:
             kind = self.classify(text, t, rect)
+            need = max(1, c.stability_frames)
+            if kind and self._another_line(text, conf):
+                # Probably a new line. Danmaku crossing the line can be read surely too, but it goes on:
+                # look twice, and leave the line up until then.
+                self.last_seen = t
+                if not looked:
+                    return None
+                kind, need = None, max(2, need)
             if kind:
                 # same line again, part of it (e.g. half hidden behind the player's controls),
                 # or a misread of it
@@ -517,7 +596,10 @@ class SubtitleState:
                 self._cand, self._cand_n = None, 0
                 if self._surer(text, t, conf):
                     self.current, self.conf = text, conf  # shown_t stays: one window per line
+                    self.new_line = False
                     return self.current
+                if conf is not None and self.conf is not None and normalize(text) == normalize(self.current):
+                    self.conf = max(self.conf, conf)
                 return None
             if self._cand and is_same(text, self._cand, c.similarity_threshold):
                 self._cand_n += 1
@@ -525,7 +607,8 @@ class SubtitleState:
             else:
                 self._cand, self._cand_n = text, 1
             self.cand_rect = rect
-            if self._cand_n >= max(1, c.stability_frames):
+            if self._cand_n >= need:
+                self.new_line = not (self.current and self._revealed_more(self._cand, t, rect))
                 self.current, self.last_seen, self.current_rect = self._cand, t, rect
                 self.shown_t = t
                 self.conf = conf
@@ -543,6 +626,10 @@ class SubtitleState:
         had = bool(self.current)
         self.current, self._cand, self._cand_n = None, None, 0
         return had
+
+
+def _chinese(text: str) -> str:
+    return "".join(ch for ch in text if has_cjk(ch))
 
 
 def _overlap(a, b) -> float:
@@ -580,9 +667,10 @@ class CaptionSlots:
         self.slots.clear()
         return shown
 
-    def update(self, picks: list, t: float) -> list:
-        """``picks``: (text, rect[, OCR confidence]) of each caption seen this tick, best first. Returns events
-        (slot id, new text or "" to clear, rect)."""
+    def update(self, picks: list, t: float, looked: bool = True) -> list:
+        """``picks``: (text, rect[, OCR confidence]) of each caption seen this tick, best first. ``looked``
+        False: nothing was read this tick, they are the last ones again. Returns events (slot id, new
+        text or "" to clear, rect)."""
         free = dict(self.slots)
         pairs: list[tuple[int, int]] = []  # (pick index, slot id)
         rest = list(range(len(picks)))
@@ -592,7 +680,7 @@ class CaptionSlots:
                 best, best_v = None, 0.0
                 for sid, st in free.items():
                     if by_text:
-                        v = 1.0 if st.classify(text, t, rect) else 0.0
+                        v = {"whole": 1.0, "part": 0.5}.get(st.classify(text, t, rect), 0.0)
                     else:  # a new line where this slot's line (or its candidate) is
                         v = max(_overlap(rect, st.current_rect if st.current else None), _overlap(rect, st.cand_rect))
                         v = v if v >= 0.5 else 0.0
@@ -614,10 +702,10 @@ class CaptionSlots:
         events = []
         for i, sid in sorted(pairs):
             text, rect = picks[i][:2]
-            ev = self.slots[sid].update(text, t, rect, picks[i][2] if len(picks[i]) > 2 else None)
+            ev = self.slots[sid].update(text, t, rect, picks[i][2] if len(picks[i]) > 2 else None, looked)
             if ev:
                 events.append((sid, ev, rect))
-        new_line = any(ev for _, ev, _ in events)
+        new_line = any(self.slots[sid].new_line for sid, _, _ in events)
         for sid in list(free):
             st = self.slots[sid]
             # A new line appeared and this caption wasn't seen: it ended (captions changing

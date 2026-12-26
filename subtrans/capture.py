@@ -21,7 +21,7 @@ Rect = tuple[int, int, int, int]
 # their capture region is never changed: in dxcam 0.3.0 both free a DXGI object explicitly and
 # then let comtypes free it a second time, which crashes the process with an access violation.
 # Left alone, comtypes frees them once when the process exits.
-_DX_CAMERAS: dict[int, tuple[object, Rect]] = {}  # output index -> (camera, desktop rect l, t, r, b)
+_DX_CAMERAS: dict[int, object] = {}  # output index -> camera
 
 
 class Capturer:
@@ -29,6 +29,7 @@ class Capturer:
     thread-bound: create and use in one thread."""
 
     DX_MAX_ERRORS = 3
+    LOCK_MIN_LEFT = 0.7  # share of a locked band's width and height that has to be inside the source
     MONITOR_REFRESH_S = 10.0  # mss reads the monitor layout once: look again this often
 
     def __init__(self, method: str = "mss") -> None:
@@ -36,8 +37,7 @@ class Capturer:
 
         self._sct = mss.MSS()
         self._sct_t = time.monotonic()
-        self._hwnd: int | None = None
-        self._hwnd_title: str = ""
+        self.window: tuple[int | None, str] = (None, "")  # captured window: handle, title it was picked by
         self.method = method
         self._dx_disabled = ""  # why dxcam was given up on ("" = still usable)
         self._dx_errors = 0
@@ -72,14 +72,21 @@ class Capturer:
         if cfg.source == "window" and cfg.window_title:
             # Keep the window once found: its title changes with the page (the next video), so it is
             # only looked up by title again when that window is gone.
-            if self._hwnd is None or self._hwnd_title != cfg.window_title or not win32.is_window(self._hwnd):
-                self._hwnd = win32.find_window(cfg.window_title)
-                self._hwnd_title = cfg.window_title
-            if self._hwnd is not None:
-                r = win32.window_rect(self._hwnd)
+            hwnd, title = self.window
+            if hwnd is None or title != cfg.window_title or not win32.is_window(hwnd):
+                hwnd = win32.find_window(cfg.window_title)
+                self.window = (hwnd, cfg.window_title)
+            if hwnd is not None:
+                r = win32.window_rect(hwnd)
+                if r is None and not win32.is_minimised(hwnd):
+                    # Hidden: closed to the tray, say, and perhaps opened again in a new window.
+                    again = win32.find_window(cfg.window_title, exact=True)
+                    if again is not None:
+                        self.window = (again, cfg.window_title)
+                        r = win32.window_rect(again)
                 if r is not None:
                     return r, f"window '{cfg.window_title}'"
-                return None, f"window '{cfg.window_title}' is minimised"
+                return None, f"window '{cfg.window_title}' is hidden or minimised"
             return None, f"window '{cfg.window_title}' not found"
         if cfg.source == "region" and cfg.region and len(cfg.region) == 4:
             return tuple(int(v) for v in cfg.region), "region"
@@ -98,7 +105,8 @@ class Capturer:
             if lock.locked_relative_to_window and cfg.source == "window":
                 l, t = l + src[0], t + src[1]
             r = clip_rect((l, t, w, h), src if cfg.source == "window" else self._virtual_screen())
-            if r is not None:
+            # a sliver of the band has no room for a line of text
+            if r is not None and r[2] >= self.LOCK_MIN_LEFT * w and r[3] >= self.LOCK_MIN_LEFT * h:
                 return r, src, desc + " (locked)", True
             return src, src, desc + " (the locked band is outside it: scanning all of it; unlock to re-lock)", False
         return src, src, desc, False
@@ -117,6 +125,16 @@ class Capturer:
     # ------------------------------------------------------------- dxcam
     def _dx_camera_for(self, rect: Rect):
         """(camera, desktop rect of its output) for the output that fully contains ``rect``."""
+        found = self._dx_output(rect)
+        if found[0] is None and _DX_CAMERAS:
+            # dxcam reads an output's place and size again only when a grab goes wrong. Do it here, or an
+            # area that fits only since a change of resolution is never grabbed with it.
+            for cam in _DX_CAMERAS.values():
+                cam._output.update_desc()
+            found = self._dx_output(rect)
+        return found
+
+    def _dx_output(self, rect: Rect):
         import dxcam
 
         l, t, w, h = rect
@@ -127,9 +145,13 @@ class Capturer:
                     cam = dxcam.create(output_idx=idx, output_color="BGR")
                 except Exception:  # noqa: BLE001 - no output with this index
                     return None, None
-                dc = cam._output.desc.DesktopCoordinates
-                _DX_CAMERAS[idx] = (cam, (dc.left, dc.top, dc.right, dc.bottom))
-            cam, (ol, ot, orr, ob) = _DX_CAMERAS[idx]
+                _DX_CAMERAS[idx] = cam
+            cam = _DX_CAMERAS[idx]
+            # Read each time, it changes with the resolution and the monitor layout. A remembered one
+            # kept the whole screen from ever fitting again after going up in resolution, and every
+            # grab went to the slow method without a word.
+            dc = cam._output.desc.DesktopCoordinates
+            ol, ot, orr, ob = dc.left, dc.top, dc.right, dc.bottom
             if ol <= l and ot <= t and l + w <= orr and t + h <= ob:
                 return cam, (ol, ot, orr, ob)
             idx += 1
@@ -148,12 +170,15 @@ class Capturer:
             # region rebuilds its staging surface, which hits the same double release and crashes.
             # new_frame_only=False: an unchanged screen gives back the last frame.
             full = cam.grab(new_frame_only=False)
-            if full is None:
-                return None
+            dc = cam._output.desc.DesktopCoordinates
+            if full is None or (dc.left, dc.top, dc.right, dc.bottom) != out:
+                return None  # (the displays changed, which dxcam found out during the grab)
             x, y = l - out[0], t - out[1]
             if x == 0 and y == 0 and (h, w) == full.shape[:2]:
                 frame = full
             else:
+                if y + h > full.shape[0] or x + w > full.shape[1]:
+                    return None  # a frame from before the display changed
                 frame = np.ascontiguousarray(full[y:y + h, x:x + w])
             self._dx_errors = 0
             return frame

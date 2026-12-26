@@ -83,12 +83,12 @@ class SettingsDialog(QDialog):
 
         self.opacity = QSlider(Qt.Horizontal)
         self.opacity.setRange(0, 100)
-        self.opacity.setValue(int(cfg.overlay.opacity * 100))
+        self.opacity.setValue(round(cfg.overlay.opacity * 100))
         form.addRow("Background opacity (bottom of the screen)", self.opacity)
 
         self.cover_opacity = QSlider(Qt.Horizontal)
         self.cover_opacity.setRange(0, 100)
-        self.cover_opacity.setValue(int(cfg.overlay.cover_opacity * 100))
+        self.cover_opacity.setValue(round(cfg.overlay.cover_opacity * 100))
         form.addRow("Background opacity (on the subtitle)", self.cover_opacity)
 
         self.transparent = QCheckBox("Transparent background (outlined text only)")
@@ -120,6 +120,8 @@ class SettingsDialog(QDialog):
         lay.addWidget(note)
         lay.addWidget(buttons)
         self._update_status(self.backend.currentText())
+        self._numbers = (self.interval, self.font_size, self.opacity, self.cover_opacity)
+        self._numbers_shown = [w.value() for w in self._numbers]
 
     def _refresh_cache_label(self) -> None:
         n = self._cache_lines()
@@ -154,7 +156,12 @@ class SettingsDialog(QDialog):
 
         if self.monitor.currentIndex() != self._monitor_shown:  # only when picked here
             put("capture.monitor", self.monitor.currentIndex() + 1, "capture")
-        put("capture.interval_s", round(self.interval.value(), 2), "capture")
+        # Only numbers that were changed here: one from config.yaml can be outside a field's range, or
+        # finer than its steps, and what the field makes of it would be saved over it.
+        interval, font_size, opacity, cover_opacity = (
+            None if w.value() == was else round(w.value(), 2) for w, was in zip(self._numbers, self._numbers_shown))
+        if interval is not None:
+            put("capture.interval_s", interval, "capture")
         put("capture.method", self.method.currentData(), "capture")
         put("translate.backend", self.backend.currentText(), "translator")
         if self.local_gpu.isChecked() != (c.translate.local.gpu_layers > 0):
@@ -162,9 +169,12 @@ class SettingsDialog(QDialog):
         put("translate.claude.model", self.claude_model.currentText().strip(), "translator")
         put("translate.deepseek.model", self.deepseek_model.currentText().strip(), "translator")
         put("translate.target_lang", self.target.currentText().strip(), "translator")
-        put("overlay.font_size", self.font_size.value(), "overlay")
-        put("overlay.opacity", round(self.opacity.value() / 100, 2), "overlay")
-        put("overlay.cover_opacity", round(self.cover_opacity.value() / 100, 2), "overlay")
+        if font_size is not None:
+            put("overlay.font_size", font_size, "overlay")
+        if opacity is not None:
+            put("overlay.opacity", round(opacity / 100, 2), "overlay")
+        if cover_opacity is not None:
+            put("overlay.cover_opacity", round(cover_opacity / 100, 2), "overlay")
         put("overlay.transparent_bg", self.transparent.isChecked(), "overlay")
         put("overlay.show_original", self.show_orig.isChecked(), "overlay")
         return changed

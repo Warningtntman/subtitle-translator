@@ -1,10 +1,30 @@
+# Python
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Files the app writes while running (per user / per PC)
 state.json
 translation_cache.json
+*.json.tmp
 subtrans.log*
-demo_out/
 startup_error.log
+demo_out/
+
+# Offline translator downloads (scripts/get_local_model.py)
 models/
+*.part
+
+# Private notes
+Gemini model response.txt
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Secrets
+.env

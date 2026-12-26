@@ -6,7 +6,7 @@
 
 capture:
   source: screen            # screen | window | region   (also switchable from the tray)
-  monitor: 1                # 1 = primary monitor
+  monitor: 1                # from 1, in the order Windows lists them (1 is mostly the main one)
   method: dxcam             # mss = standard Windows capture | dxcam = faster DXGI capture (~9 ms instead of ~60 ms per grab);
                             # falls back to mss for anything it can't grab
   window_title: ""          # for source: window - part of the window title, e.g. "bilibili"
@@ -30,7 +30,7 @@ ocr:
   unclip_ratio: 1.6
   text_score: 0.5           # ignore recognitions below this confidence
   max_rec_candidates: 8     # boxes read per tick in normal mode
-  always_recognize_top: 3   # best N candidates are re-read every tick
+  always_recognize_top: 3   # best N candidates are read first, before the rest
   debug_max_rec: 80         # boxes read per tick in debug ("show all text") mode
   threads: 0                # onnxruntime threads, 0 = auto
   use_directml: false       # GPU via DirectML - needs requirements-directml.txt instead of onnxruntime

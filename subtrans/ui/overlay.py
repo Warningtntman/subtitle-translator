@@ -14,29 +14,26 @@ from .geometry import screen_for_monitor
 
 
 def wrap_text(text: str, fm: QFontMetricsF, max_w: float) -> list[str]:
+    """Break at spaces, and inside a run without any that is too long for a line (Chinese, a link)."""
     lines: list[str] = []
     for para in text.split("\n"):
-        if " " in para.strip():
-            cur = ""
-            for word in para.split():
-                trial = f"{cur} {word}".strip()
-                if fm.horizontalAdvance(trial) <= max_w or not cur:
-                    cur = trial
-                else:
-                    lines.append(cur)
-                    cur = word
+        cur = ""
+        for word in para.split():
+            trial = f"{cur} {word}".strip()
+            if fm.horizontalAdvance(trial) <= max_w:
+                cur = trial
+                continue
             if cur:
                 lines.append(cur)
-        else:  # CJK or one long word: break by characters
             cur = ""
-            for ch in para:
-                if fm.horizontalAdvance(cur + ch) > max_w and cur:
+            for ch in word:
+                if cur and fm.horizontalAdvance(cur + ch) > max_w:
                     lines.append(cur)
                     cur = ch
                 else:
                     cur += ch
-            if cur:
-                lines.append(cur)
+        if cur:
+            lines.append(cur)
     return lines or [""]
 
 
@@ -147,8 +144,7 @@ class SubtitleOverlay(QWidget):
         self._move_mode = on
         self._apply_flags(click_through=not on)
         if not on:
-            g = self.geometry()
-            self.position_changed.emit(g.center().x(), g.bottom())
+            self.position_changed.emit(*self._place())
         self._relayout()
         if on:
             self.show()
@@ -159,6 +155,12 @@ class SubtitleOverlay(QWidget):
         return self._move_mode
 
     # ------------------------------------------------------------- layout
+    def _place(self) -> tuple[int, int]:
+        """Where the box is, as (centre x, bottom y): what _relayout turns back into the same place.
+        (QRect's own center() and bottom() are a pixel less, so each save moved the box a pixel.)"""
+        g = self.geometry()
+        return g.x() + g.width() // 2, g.y() + g.height()
+
     def _anchor(self) -> tuple[int, int]:
         if self.cfg.position and len(self.cfg.position) == 2:
             x, y = int(self.cfg.position[0]), int(self.cfg.position[1])
@@ -172,7 +174,7 @@ class SubtitleOverlay(QWidget):
     def _relayout(self) -> None:
         text = self._text or ("Subtitle overlay - drag to move, press the move hotkey again to save"
                               if self._move_mode else "")
-        if (not text and not self._move_mode) or self.user_hidden:
+        if not self._move_mode and (not text or self.user_hidden):  # to be moved it has to be seen
             self.hide()
             return
         scr = screen_for_monitor(self.monitor).availableGeometry()
@@ -267,5 +269,4 @@ class SubtitleOverlay(QWidget):
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         if self._move_mode and self._drag is not None:
             self._drag = None
-            g = self.geometry()
-            self.cfg.position = [g.center().x(), g.bottom()]
+            self.cfg.position = list(self._place())

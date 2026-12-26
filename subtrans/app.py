@@ -63,6 +63,8 @@ def run_selftest(cfg: Config, seconds: float) -> int:
                              cfg.translate.cache_size), on_translation, cfg.translate.context_lines)
 
     def on_subtitle(text: str, kind: str, rect=None, slot: int = 0) -> None:
+        if kind == "move":
+            return
         events.append((time.monotonic() - t0, kind, text))
         if kind == "new":
             print(f"[{time.monotonic() - t0:6.1f}s] SUBTITLE [{slot}] {text}", flush=True)
@@ -192,6 +194,7 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
             self.captions: dict[int, dict] = {}
             self._extra_overlays: list[SubtitleOverlay] = []  # one more box per extra caption
             self.window = None
+            self._early_notes: list[str] | None = []  # for the user, from before there is a window or tray icon
 
             self.translation_sig.connect(self.on_translation)
             self.subtitle_sig.connect(self.on_subtitle)
@@ -249,6 +252,9 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
             if not self.window.isVisible():
                 self.notify(f"Running in the tray. Click the 字 icon for the control window; "
                             f"{hk.quit.upper()} = quit")
+            notes, self._early_notes = self._early_notes, None
+            if notes:  # in one message: each one replaces the last
+                self.notify("\n".join(notes))
 
         # ----------------------------------------------------------- helpers
         def _make_translator(self):
@@ -265,6 +271,9 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
                 return NoopTranslator()
 
         def notify(self, msg: str) -> None:
+            if self._early_notes is not None:
+                self._early_notes.append(msg)
+                return
             log.info(msg)
             if self.window is not None and self.window.isVisible():
                 self.window.show_message(msg)
@@ -334,6 +343,10 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
             return [caps[i] for i in caption_order([c["rect"] for c in caps])]
 
         def _render(self) -> None:
+            self._show_captions()
+            self._update_masks()  # now, not at the next tick: a scan could read the new text meanwhile
+
+        def _show_captions(self) -> None:
             """Put the current translations on screen. Following the subtitles: one box over each
             caption. Fixed position: all of them stacked in the one box, top caption first."""
             caps = self._ordered()
@@ -376,6 +389,11 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
                 if not self.captions:
                     self.window.set_cleared()
                 return
+            if kind == "move":  # the same line: the translation only has to follow it
+                if slot in self.captions:
+                    self.captions[slot]["rect"] = rect
+                    self._render()
+                return
             log.info("subtitle: %s", text)
             old = self.captions.get(slot)
             prev = (old["src"], old["out"]) if old and old["out"] else (old["prev"] if old else None)
@@ -402,7 +420,9 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
             out_all = "\n".join(c["out"] for c in caps if not c["err"])
             c = self.cfg.translate
             label = BACKEND_LABELS.get(c.backend, c.backend)
-            if c.backend == "claude":
+            if c.backend == "google" and out and self.service.cache.get(self.service.translator.cache_tag, src) is None:
+                label = BACKEND_LABELS["mymemory"]  # Google didn't answer: it is saved as MyMemory's
+            elif c.backend == "claude":
                 label += f" {c.claude.model}"
             elif c.backend == "deepseek":
                 label += f" {c.deepseek.model}"
@@ -428,7 +448,7 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
                     w.set_status("paused", "Paused")
                 else:
                     w.set_status("ok", "Running")
-            elif s.startswith(("OCR failed", "pipeline crashed")):
+            elif s.startswith(("OCR failed", "scanning failed", "pipeline crashed")):
                 w.set_status("error", s)
                 self.notify(s)
             elif s.startswith(("locked", "unlocked", "can't", "already", "Fast capture unavailable")):
@@ -541,10 +561,12 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
         def set_source_screen(self, monitor: int) -> None:
             self.cfg.set("capture.source", "screen")
             self.cfg.set("capture.monitor", monitor)
+            for ov in self.overlays():
+                ov.set_monitor(monitor)
             self._source_changed()
 
         def pick_window(self) -> None:
-            wins = [t for _, t in win32.list_windows() if t != "Subtitle Translator"]
+            wins = [t for _, t in win32.list_windows()]
             if not wins:
                 return
             title, ok = QInputDialog.getItem(self.window, "Capture window", "Window to scan for subtitles:", wins, 0, False)
@@ -632,6 +654,10 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
             self.hotkeys.stop()
             self.pipeline.stop()
             self.service.close()
+            # A line still being translated keeps the process alive for a few seconds. Starting the app
+            # again in that time found it "already running", and nothing opened. (Not earlier: the new
+            # one reads the settings and translations saved just now.)
+            instance_server.close()
             self.tray.hide()
             app.quit()
 
@@ -750,6 +776,7 @@ def run_gui(cfg: Config, debug_view: bool = False, start_in_tray: bool = False) 
             a.setChecked(c.capture.source == "region")
             sm.addAction(a)
             if self.window is not None:
+                self.window.monitors = [(i, f"{i} ({m['width']}x{m['height']})") for i, m in enumerate(mons) if i > 0]
                 self.window.refresh()
 
     ctl = Controller()
@@ -774,7 +801,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--selftest", type=float, metavar="SECONDS", help="headless run for N seconds, print events")
     ap.add_argument("--translator", choices=BACKENDS, help="override translate.backend for this run")
     ap.add_argument("--debug-log", action="store_true", help="verbose logging")
-    ap.add_argument("--no-state", action="store_true", help="ignore state.json (use config.yaml only)")
+    ap.add_argument("--no-state", action="store_true", help="ignore state.json (use config.yaml only); settings changed in this run aren't saved")
     ap.add_argument("--debug-view", action="store_true", help="start with 'show all text' debug mode on")
     ap.add_argument("--tray", action="store_true", help="start hidden in the tray (no control window)")
     ap.add_argument("--version", action="version", version=f"Subtitle Translator {VERSION}")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import os
 import sys
 from ctypes import wintypes
 
@@ -39,10 +40,13 @@ if IS_WINDOWS:
     user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
     user32.GetMessageW.restype = wintypes.BOOL
     user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), ctypes.c_void_p, wintypes.LPARAM]
     user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     user32.IsWindow.argtypes = [wintypes.HWND]
     user32.IsWindowVisible.argtypes = [wintypes.HWND]
     user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
     user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
     user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     dwmapi.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
@@ -61,6 +65,23 @@ def set_dpi_aware() -> None:
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except (AttributeError, OSError):
             pass
+
+
+def monitor_corners() -> list[tuple[int, int]]:
+    """(left, top) of each monitor in physical pixels, in the order Windows lists them, which is how
+    the screen grabber numbers them (from 1)."""
+    if not IS_WINDOWS:
+        return []
+    out: list[tuple[int, int]] = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT),
+                               wintypes.LPARAM)
+
+    def cb(_monitor, _dc, rect, _lparam):
+        out.append((rect.contents.left, rect.contents.top))
+        return True
+
+    user32.EnumDisplayMonitors(None, None, proto(cb), 0)
+    return out
 
 
 def set_click_through(hwnd: int, enabled: bool) -> None:
@@ -98,8 +119,14 @@ def _cloaked(hwnd: int) -> bool:
     return val.value != 0
 
 
+def _is_ours(hwnd: int) -> bool:
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value == os.getpid()
+
+
 def list_windows() -> list[tuple[int, str]]:
-    """Visible top-level windows with a title: [(hwnd, title)]."""
+    """Visible top-level windows of other programs, with a title: [(hwnd, title)]."""
     if not IS_WINDOWS:
         return []
     out: list[tuple[int, str]] = []
@@ -109,7 +136,7 @@ def list_windows() -> list[tuple[int, str]]:
         if user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd) and not _cloaked(hwnd):
             ex = user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
             title = _title(hwnd)
-            if title and not ex & WS_EX_TOOLWINDOW:
+            if title and not ex & WS_EX_TOOLWINDOW and not _is_ours(hwnd):
                 out.append((int(hwnd), title))
         return True
 
@@ -117,9 +144,16 @@ def list_windows() -> list[tuple[int, str]]:
     return out
 
 
-def find_window(title_substring: str) -> int | None:
+def find_window(title_substring: str, exact: bool = False) -> int | None:
+    """A visible window by its title. ``exact``: only one with just this title."""
     needle = title_substring.lower()
     wins = list_windows()
+    # exactly this title first: "Bilibili" was picked, and "Bilibili - Notepad" may be further in front
+    for hwnd, title in wins:
+        if needle == title.lower():
+            return hwnd
+    if exact:
+        return None
     for hwnd, title in wins:
         if needle in title.lower():
             return hwnd
@@ -138,9 +172,27 @@ def is_window(hwnd: int) -> bool:
     return bool(IS_WINDOWS and user32.IsWindow(hwnd))
 
 
+def is_minimised(hwnd: int) -> bool:
+    return bool(IS_WINDOWS and user32.IsIconic(hwnd))
+
+
+def to_traditional(text: str) -> str:
+    """Simplified Chinese characters replaced by their Traditional forms, as far as Windows knows them."""
+    if not IS_WINDOWS or not text:
+        return text
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    buf = ctypes.create_unicode_buffer(2 * len(text) + 1)
+    n = k32.LCMapStringEx("zh-CN", 0x04000000, text, len(text), buf, len(buf), None, None, 0)  # LCMAP_TRADITIONAL_CHINESE
+    return buf[:n] if n else text
+
+
 def window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
-    """(left, top, width, height) in physical pixels, without the invisible resize border."""
+    """(left, top, width, height) in physical pixels, without the invisible resize border. None if it
+    can't be seen: minimised, hidden (closed to the tray) or on another virtual desktop. Windows still
+    has a rectangle for those, with something else on screen there."""
     if not IS_WINDOWS or not user32.IsWindow(hwnd) or user32.IsIconic(hwnd):
+        return None
+    if not user32.IsWindowVisible(hwnd) or _cloaked(hwnd):
         return None
     r = wintypes.RECT()
     if dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(r), ctypes.sizeof(r)) != 0:

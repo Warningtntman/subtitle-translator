@@ -42,7 +42,7 @@ def test_local_translator_cleans_up_before_asking_the_model(monkeypatch):
     monkeypatch.setattr(tr, "_chat", lambda user, retry_hint: sent.append(user) or "Brother—")
     assert tr.translate("兄弟一", []) == "Brother—" and sent == ["兄弟——"]
     assert tr.translate("呜呜呜", []) == "Waaah" and len(sent) == 1  # no model call
-    assert tr.cache_tag.endswith(":f1")  # translations cached before the clean-up aren't reused
+    assert tr.cache_tag.endswith(":f2")  # translations cached before the clean-up aren't reused
     ja = LocalLLMTranslator(LocalCfg(), target="ja")
     monkeypatch.setattr(ja, "_chat", lambda user, retry_hint: "うわーん")
     assert ja.translate("呜呜呜", []) == "うわーん"  # the table is English only

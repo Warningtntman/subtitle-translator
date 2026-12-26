@@ -6,6 +6,7 @@ video without being OCR'd.
 """
 from __future__ import annotations
 
+import html
 import os
 import time
 from typing import TYPE_CHECKING
@@ -77,6 +78,7 @@ class ControlWindow(QWidget):
         pl.setContentsMargins(14, 10, 14, 10)
         pl.setSpacing(4)
         self.src = QLabel()
+        self.src.setTextFormat(Qt.PlainText)  # text off the screen: "<b>" in it is not formatting
         self.src.setWordWrap(True)
         self.src.setTextInteractionFlags(Qt.TextSelectableByMouse)
         f = QFont("Microsoft YaHei")
@@ -84,6 +86,7 @@ class ControlWindow(QWidget):
         self.src.setFont(f)
         self.src.setStyleSheet("color: #b9bbbe;")
         self.dst = QLabel()
+        self.dst.setTextFormat(Qt.PlainText)
         self.dst.setWordWrap(True)
         self.dst.setTextInteractionFlags(Qt.TextSelectableByMouse)
         f2 = QFont("Segoe UI")
@@ -159,6 +162,7 @@ class ControlWindow(QWidget):
         root.addLayout(form)
 
         self.message = QLabel()
+        self.message.setTextFormat(Qt.PlainText)
         self.message.setWordWrap(True)
         self.message.setStyleSheet("color: #c27c0e;")
         root.addWidget(self.message)
@@ -211,6 +215,8 @@ class ControlWindow(QWidget):
 
     def hideEvent(self, e) -> None:  # noqa: N802
         super().hideEvent(e)
+        if e.spontaneous():
+            return  # minimised: it is still in the taskbar
         if not self._quitting and not self._reflagging:
             self.remember_position()
             if not self._told_about_tray:
@@ -261,9 +267,9 @@ class ControlWindow(QWidget):
         self._render_status()
 
     def _render_status(self) -> None:
-        parts = [f"<b>{self._state_text}</b>"]
+        parts = [f"<b>{html.escape(self._state_text, quote=False)}</b>"]
         if self._source_desc:
-            parts.append(self._source_desc)
+            parts.append(html.escape(self._source_desc, quote=False))  # has the window's title in it
         if self._scan and self._state == "ok":
             parts.append(self._scan)
         dot = DOT.get(self._state, DOT["busy"])

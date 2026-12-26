@@ -21,6 +21,7 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
+from .. import win32
 from ..config import ROOT, LocalCfg
 from ..dedupe import cjk_ratio, normalize
 from ..ocrfix import clean_ocr, interjection_translation
@@ -34,7 +35,8 @@ log = logging.getLogger(__name__)
 SYSTEM = ("Translate the Chinese video subtitle into natural, concise {lang}. It comes from OCR and may "
           "contain recognition errors; infer the intended line. Reply with only the {lang} translation, "
           "no quotes or notes.")
-_QUOTES = "\"'“”‘’「」『』"
+_QUOTES = "\"“”「」『』"
+_SINGLE_QUOTES = "'‘’"  # these are apostrophes too
 
 # Hy-MT (Tencent's translation models) has no system prompt: it gets the instruction it was trained
 # on, in Chinese, naming the target language in Chinese. Previous lines as context made it slower
@@ -145,6 +147,45 @@ class _KillOnCloseJob:
 _JOB: _KillOnCloseJob | None = None
 
 
+_PAIRS = {"“": "”", "「": "」", "『": "』"}
+
+
+def _wrapped(s: str, quotes: str) -> bool:
+    """One pair of these quotes is around the whole line. In '"Yes" and "no"' and 「はい」と「いいえ」 the
+    first one is closed again inside the line."""
+    if len(s) < 2 or s[0] not in quotes or s[-1] not in quotes:
+        return False
+    if s[-1] == _PAIRS.get(s[0]):
+        depth = 0
+        for i, ch in enumerate(s):
+            depth += (ch == s[0]) - (ch == s[-1])
+            if depth <= 0:
+                return i == len(s) - 1
+        return True
+    # Opening and closing quotes look alike: one that follows a space opens, any other closes. Closed
+    # and then opened again, the outer two aren't a pair. (Closed only: the end of "goin'".)
+    inner, depth, closed = s[1:-1], 0, False
+    for i, ch in enumerate(inner):
+        if ch not in quotes or (inner[:i][-1:].isalnum() and inner[i + 1:][:1].isalnum()):  # "it's"
+            continue
+        if i == 0 or inner[i - 1].isspace():
+            if closed:
+                return False
+            depth += 1
+        elif depth:
+            depth -= 1
+        else:
+            closed = True
+    return True
+
+
+def _is_traditional(s: str) -> bool:
+    """Every Chinese character in it is used in Traditional Chinese."""
+    han = "".join(_HAN_RE.findall(s)).replace("台", "")  # 台灣 is written with it as often as 臺灣
+    # 么 is only the simplified 麼, but Windows leaves it alone. Big5 alone doesn't tell: it has 听 and 体.
+    return "么" not in han and win32.to_traditional(han) == han
+
+
 class LocalLLMTranslator(Translator):
     name = "local"
 
@@ -163,7 +204,7 @@ class LocalLLMTranslator(Translator):
 
     @property
     def cache_tag(self) -> str:
-        return f"local:{self.model.stem}:{self.lang}:f1"  # f1: OCR clean-up before translating
+        return f"local:{self.model.stem}:{self.lang}:f2"  # f2: which OCR clean-up it got
 
     def available(self) -> tuple[bool, str]:
         if not self.exe.exists():
@@ -235,6 +276,9 @@ class LocalLLMTranslator(Translator):
             threading.Thread(target=self._drain, args=(self._proc,), daemon=True).start()
             sess = http_session(local=True)
             while time.monotonic() - t0 < c.start_timeout_s:
+                if self._closed:
+                    self._stop_locked()
+                    raise TranslationError("this local model was closed while it was starting")
                 if self._proc.poll() is not None:
                     tail = "".join(self._log_tail[-8:]).strip()
                     self._proc = None
@@ -263,6 +307,11 @@ class LocalLLMTranslator(Translator):
             # time it is needed: Index-Translate stalled 11-14 s the first time 3 lines came at once,
             # 8 s for 4. One at a time only ever needs the code the warm-up request already compiled.
             cmd += ["--parallel", "1"]
+        else:
+            # Without this the Vulkan build keeps the model in memory shared with the graphics card, and
+            # so not in the layout that llama.cpp's fastest CPU code needs. On a Ryzen AI 5 340 a line took
+            # 0.02 (Qwen), 0.07 (Hy-MT2) and 0.14 s (Index-Translate) longer.
+            cmd += ["--device", "none"]
         return cmd
 
     def _drain(self, proc: subprocess.Popen) -> None:
@@ -271,8 +320,8 @@ class LocalLLMTranslator(Translator):
             del self._log_tail[:-40]
 
     def close(self) -> None:
+        self._closed = True  # before the lock: a start-up holds it, and gives up when it sees this
         with self._lock:
-            self._closed = True
             self._stop_locked()
 
     def _stop_locked(self) -> None:
@@ -323,11 +372,11 @@ class LocalLLMTranslator(Translator):
         out = out.replace("<think>", "")
         out = out.strip().splitlines()[0].strip() if out.strip() else ""
         out = re.sub(r"^(translation|english)\s*:\s*", "", out, flags=re.I).strip()
-        # Quotes around the whole line go; a quote inside it stays ('called "swearing brotherhood."')
-        n_quotes = sum(out.count(q) for q in _QUOTES)
-        if len(out) > 1 and out[0] in _QUOTES and out[-1] in _QUOTES:
+        # Quotes around the whole line go; a quote inside it stays ('called "swearing brotherhood."',
+        # '"Yes" and "no"')
+        if any(_wrapped(out, q) for q in (_QUOTES, _SINGLE_QUOTES)):
             out = out[1:-1].strip()
-        elif n_quotes == 1 and (out[:1] in _QUOTES or out[-1:] in _QUOTES):
+        elif sum(out.count(q) for q in _QUOTES) == 1:
             out = out.strip(_QUOTES).strip()
         return out[:1].upper() + out[1:]  # the model sometimes starts with a lowercase letter
 
@@ -358,11 +407,13 @@ class LocalLLMTranslator(Translator):
 
     def _untranslated(self, out: str, text: str) -> bool:
         """Empty, or the Chinese came back instead of a translation. Japanese and Traditional
-        Chinese are written with Chinese characters, so for them only an echo of the line counts."""
+        Chinese are written with Chinese characters, so for them only an echo of the line counts,
+        and in Traditional Chinese a line like 你好 stays as it is."""
         if not out:
             return True
         if self.target in _HAN_TARGETS:
-            return normalize(out) == normalize(text)
+            same = normalize(out) == normalize(text)
+            return same and not (self.target == "zh-TW" and _is_traditional(out))
         return cjk_ratio(out) > 0.3
 
 

@@ -19,8 +19,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from rapidfuzz.distance import LCSseq
 
-from .dedupe import is_same, normalize
-from .ocr import TextBox, crop_hash
+from .dedupe import is_same, normalize, shared_share
+from .ocr import TextBox, crop_look, same_look
 
 
 def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
@@ -45,10 +45,6 @@ def iou_matrix(a, b) -> np.ndarray:
     area_b = (B[:, 2] - B[:, 0]) * (B[:, 3] - B[:, 1])
     union = area_a[:, None] + area_b[None, :] - inter
     return np.where(inter > 0, inter / np.maximum(union, 1e-9), 0.0)
-
-
-def hamming(a: int, b: int) -> int:
-    return (a ^ b).bit_count()
 
 
 def memory_coverage(n: str, mem: dict[str, float]) -> float:
@@ -84,19 +80,21 @@ class Track:
     rect: tuple[float, float, float, float]
     first_seen: float
     last_seen: float
-    hash: int
     content_since: float  # when the current content (text / pixels) started
     text: str | None = None
     rec_score: float = 0.0
-    rec_hash: int | None = None  # pixel hash at the time .text was recognised
+    poly: np.ndarray | None = None  # the box as detected this scan
+    look: np.ndarray | None = None  # small copy of the pixels .text was read from
+    look_poly: np.ndarray | None = None  # ...and the box they were in
     trim: tuple[float, float] | None = None  # TextBox.trim at that time (danmaku cut off a caption)
     glyph: float | None = None
     raw_text: str | None = None
     min_conf: float | None = None
-    history: deque = field(default_factory=lambda: deque(maxlen=12))  # (t, cx, cy, w, trimmed)
+    history: deque = field(default_factory=lambda: deque(maxlen=12))  # (t, cx, cy, w, trimmed, cut, text)
     vx: float = 0.0
     moving: bool = False
     moving_hits: int = 0
+    came_in: bool = False  # .moving was concluded from _comes_in: undone if it comes to rest
     hits: int = 1  # how many ticks this box was seen at (about) the same place
     missed: int = 0  # consecutive OCR passes this track was not seen
 
@@ -130,8 +128,13 @@ class Slot:
             return
         self.texts.append((t, normalize(text)))
 
-    def distinct_recent(self, now: float, window: float) -> int:
-        return sum(1 for t, _ in self.texts if now - t <= window)
+    def distinct_recent(self, now: float, window: float, threshold: float = 85.0) -> int:
+        """How many different texts were seen here lately. One text read two ways in turn is two."""
+        seen: list[str] = []
+        for t, text in self.texts:
+            if now - t <= window and not any(is_same(text, s, threshold) for s in seen):
+                seen.append(text)
+        return len(seen)
 
 
 class Tracker:
@@ -148,6 +151,8 @@ class Tracker:
         self.moving_mem: dict[str, float] = {}  # normalized text -> last time seen moving
         self.slides: deque = deque(maxlen=64)  # times a box was newly seen sliding left (danmaku evidence)
         self._ids = itertools.count(1)
+        self._frame: np.ndarray | None = None  # between associate() and update()
+        self._near_edge = 0.0
 
     def reset(self) -> None:
         """Forget positions (capture area changed). Text memory is kept: it isn't positional."""
@@ -159,19 +164,22 @@ class Tracker:
         self.moving_mem.clear()
 
     # ------------------------------------------------------------ stage 1
-    def associate(self, boxes: list[TextBox], frame: np.ndarray, t: float) -> None:
+    def associate(self, boxes: list[TextBox], frame: np.ndarray, t: float, right_edge: float | None = None) -> None:
         """Match boxes to tracks by position; reuse text where pixels are unchanged.
 
         Called before recognition. Sets ``box.track_id`` and, when possible,
-        ``box.text`` (flag ``reused``).
+        ``box.text`` (flag ``reused``). ``right_edge``: where the video ends, which cuts off
+        danmaku that is still coming in.
         """
+        self._frame = frame
+        edge = right_edge if right_edge is not None else frame.shape[1]
+        self._near_edge = edge - 0.2 * frame.shape[1]  # danmaku gets no further in one or two scans
+        edge_margin = self.EDGE_FRAC * frame.shape[1]  # the video area is an estimate
         used: set[int] = set()
         existing = list(self.tracks.values())
         m = iou_matrix([b.rect for b in boxes], [tr.rect for tr in existing]) if existing and boxes else None
         taken = np.zeros(len(existing), dtype=bool)
         for k, b in enumerate(boxes):
-            h = crop_hash(frame, b.poly)
-            b.features["hash"] = float(h)
             best = None
             if m is not None:
                 row = np.where(taken, 0.0, m[k])
@@ -180,18 +188,17 @@ class Tracker:
                     best = existing[j]
                     taken[j] = True
             if best is None:
-                tr = Track(id=next(self._ids), rect=b.rect, first_seen=t, last_seen=t, hash=h, content_since=t)
+                tr = Track(id=next(self._ids), rect=b.rect, first_seen=t, last_seen=t, content_since=t)
                 self.tracks[tr.id] = tr
             else:
-                # NB: content_since is driven by recognised *text* (see update()); pixel hashes
+                # NB: content_since is driven by recognised *text* (see update()); its pixels
                 # change constantly for text drawn over moving video, e.g. watermarks.
                 tr = best
-                tr.hash = h
                 tr.rect = b.rect
                 tr.last_seen = t
                 tr.hits += 1
                 tr.missed = 0
-                if tr.text is not None and tr.rec_hash is not None and hamming(tr.rec_hash, h) <= 3 and b.text is None:
+                if tr.text is not None and b.text is None and self._unchanged(tr, b, frame):
                     b.text = tr.text
                     b.rec_score = tr.rec_score
                     b.flags.add("reused")
@@ -201,12 +208,33 @@ class Tracker:
                         b.apply_trim(*tr.trim)
                         if tr.glyph:
                             b.features["glyph"] = tr.glyph
+            tr.poly = b.poly
+            if b.x0 < edge and b.x1 >= edge - max(edge_margin, 0.5 * min(b.w, b.h)):
+                b.features["cut"] = 1.0
             used.add(tr.id)
             b.track_id = tr.id
             b.features["age"] = t - tr.content_since
             b.features["hits"] = float(tr.hits)
         self._expire(t, used)
         self._expire_memory(t)
+
+    EDGE_FRAC = 0.012  # of the frame's width
+
+    WOBBLE = 0.25  # of a character: how far each edge of a box may be off for it to be the same box
+
+    def _unchanged(self, tr: Track, b: TextBox, frame: np.ndarray) -> bool:
+        """The pixels are the ones the track's text was read from.
+
+        The detector finds the same text a few pixels off from scan to scan, so it isn't the new
+        box's pixels that are compared but the ones that were read. The edges have to agree closely:
+        with a character added at the end, those pixels are the same too."""
+        if tr.look is None:
+            return False
+        p, q = tr.look_poly, b.poly
+        tol = self.WOBBLE * min(b.w, b.h)
+        if (np.abs(p.min(axis=0) - q.min(axis=0)) > tol).any() or (np.abs(p.max(axis=0) - q.max(axis=0)) > tol).any():
+            return False
+        return same_look(tr.look, crop_look(frame, p))
 
     # ------------------------------------------------------------ stage 2
     def update(self, boxes: list[TextBox], t: float) -> None:
@@ -218,12 +246,26 @@ class Tracker:
             if b.text is not None and "reused" not in b.flags:
                 if tr.text is not None and not is_same(tr.text, b.text, self.same_threshold):
                     tr.content_since = t
+                    if tr.moving and shared_share(tr.text, b.text) < self.SAME_LINE_SHARE:
+                        # The danmaku has moved on and something else is in its place, a caption maybe:
+                        # start afresh. (More or less of the same line is still that danmaku, coming in
+                        # or going out.)
+                        tr.moving, tr.came_in, tr.moving_hits, tr.vx, tr.hits = False, False, 0, 0.0, 1
+                        tr.history.clear()
+                        b.features["hits"] = 1.0
+                elif tr.text is None and tr.history and tr.history[-1][5]:
+                    # Seen before, cut off by the edge of the video, but not read then (too much on screen).
+                    # Whether it moves shows by its text, so this counts as the first look.
+                    tr.hits = 1
+                    b.features["hits"] = b.features["cut"] = 1.0
                 tr.text = b.text
                 tr.rec_score = b.rec_score
-                tr.rec_hash = int(b.features.get("hash", 0))
+                if self._frame is not None:
+                    tr.look, tr.look_poly = crop_look(self._frame, tr.poly), tr.poly
                 tr.trim, tr.glyph, tr.raw_text = b.trim, b.features.get("glyph"), b.raw_text
                 tr.min_conf = b.min_conf
-            tr.history.append((t, b.cx, b.cy, b.w, b.trim is not None))
+            tr.history.append((t, b.cx, b.cy, b.w, b.trim is not None, "cut" in b.features, tr.text))
+        self._frame = None
 
         self._detect_motion(boxes, t)
 
@@ -239,8 +281,11 @@ class Tracker:
             if b.text and "moving" not in b.flags:
                 slot = self._slot_for(b, t)
                 slot.add_text(t, b.text, self.same_threshold)
-                b.features["slot_distinct"] = float(slot.distinct_recent(t, self.slot_window_s))
+                b.features["slot_distinct"] = float(
+                    slot.distinct_recent(t, self.slot_window_s, self.same_threshold))
             self._apply_memory(b, t)
+
+    SAME_LINE_SHARE = 0.6  # of the shorter text's characters: two readings of parts of one line
 
     # ------------------------------------------------------------ text memory
     # Texts that have been static (page UI, watermarks) or that scrolled by (danmaku) are
@@ -320,33 +365,57 @@ class Tracker:
                     continue
                 if abs(other.cy - b.cy) > 0.5 * max(b.h, 1) or not (0.6 < b.h / max(other.h, 1) < 1.6):
                     continue
-                if not is_same(other.text, b.text, self.same_threshold):
-                    continue
                 # where that text was last seen (history holds the trimmed box, rect the detected one)
-                _, ocx, _, ow, otrim = other.history[-1] if other.history else (
-                    0, other.cx, 0, other.rect[2] - other.rect[0], False)
+                _, ocx, _, ow, otrim, ocut, _ = other.history[-1] if other.history else (
+                    0, other.cx, 0, other.rect[2] - other.rect[0], False, False, None)
+                if ocut:
+                    if tr.first_seen <= other.last_seen:
+                        continue  # both were on screen at once, so this isn't that one
+                    # A moment ago something in this row was cut off by the edge of the video. Even if
+                    # too little of it was in view to tell that it's this text, look at it twice.
+                    begins_like_it = self._head_of(other.text, b.text)
+                    if begins_like_it or b.x1 >= self._near_edge:
+                        b.features["cut"] = 1.0
+                    if not begins_like_it:
+                        continue
+                elif not is_same(other.text, b.text, self.same_threshold):
+                    continue
                 vx = (b.cx - ocx) / dt
-                if self._is_scroll(b.cx - ocx, dt, b.w, ow, b.h, loose=otrim or b.trim is not None):
+                if (self._comes_in(ocx, ow, b.cx, b.w, dt, b.h) if ocut else
+                        self._is_scroll(b.cx - ocx, dt, b.w, ow, b.h, loose=otrim or b.trim is not None)):
                     tr.vx = vx
-                    tr.moving = True
+                    tr.moving, tr.came_in = True, ocut
                     self.slides.append(t)
                     tr.moving_hits = other.moving_hits + 1
                     tr.content_since = min(tr.content_since, other.content_since)
                     other.missed = self.MAX_MISSED  # superseded by tr; dropped next pass
                 break
+        at_rest = {tr.id for tr in self.tracks.values() if tr.moving and tr.last_seen == t and self._at_rest(tr)}
         # also catch slow drift inside a single IoU-matched track
         for b in boxes:
             tr = self.tracks.get(b.track_id)
-            if tr is None or tr.moving or len(tr.history) < 2:
+            if tr is None or len(tr.history) < 2:
                 continue
-            # compare with the most recent sighting at least 0.3 s back (not the first one: a danmaku
-            # entering from the edge is half hidden at first, so its early width differs)
-            t1, x1, y1, w1, k1 = tr.history[-1]
-            for t0, x0, y0, w0, k0 in reversed(list(tr.history)[:-1]):
+            if tr.came_in and at_rest == {tr.id}:
+                # Danmaku goes on moving: this was a caption being typed out towards the left. (Unless
+                # other danmaku has stopped too: then the video is paused.)
+                tr.moving, tr.came_in, tr.moving_hits, tr.vx = False, False, 0, 0.0
+                for n in [n for n in self.moving_mem if self._head_of(n, tr.text)]:
+                    del self.moving_mem[n]  # it, and the parts of it that were read on the way
+                b.flags.discard("moving")
+                continue
+            if tr.moving:
+                continue
+            # compare with the most recent sighting at least 0.3 s back (not the first one: its width
+            # then can differ)
+            t1, x1, y1, w1, k1, _, s1 = tr.history[-1]
+            for t0, x0, y0, w0, k0, cut, s0 in reversed(list(tr.history)[:-1]):
                 if t1 - t0 >= 0.3:
-                    if abs(y1 - y0) < 0.5 * max(tr.h, 1) and self._is_scroll(x1 - x0, t1 - t0, w1, w0, tr.h,
-                                                                             loose=k0 or k1):
-                        tr.vx, tr.moving = (x1 - x0) / (t1 - t0), True
+                    scrolls = self._is_scroll(x1 - x0, t1 - t0, w1, w0, tr.h, loose=k0 or k1)
+                    comes_in = (not scrolls and cut and self._head_of(s0, s1)
+                                and self._comes_in(x0, w0, x1, w1, t1 - t0, tr.h))
+                    if abs(y1 - y0) < 0.5 * max(tr.h, 1) and (scrolls or comes_in):
+                        tr.vx, tr.moving, tr.came_in = (x1 - x0) / (t1 - t0), True, comes_in
                         self.slides.append(t)
                     break
 
@@ -367,6 +436,30 @@ class Tracker:
         # only that edge moves (the box grows or shrinks on one side) and the centre shifts.
         both_edges = -dx - abs(w_now - w_before) / 2
         return both_edges >= max(self.danmaku_min_px_per_s * dt, 0.5 * max(h, 1.0))
+
+    def _comes_in(self, cx_before: float, w_before: float, cx: float, w: float, dt: float, h: float) -> bool:
+        """Danmaku coming in from the right, last seen cut off there by the edge of the video: its left
+        edge moves left while its box still gets wider, so _is_scroll doesn't see it. A caption that
+        reaches the edge stays where it is. One that ends there and is typed out looks just the same
+        until it is complete: see _at_rest."""
+        left = (cx - w / 2) - (cx_before - w_before / 2)
+        right = (cx + w / 2) - (cx_before + w_before / 2)
+        return dt > 0 and -left >= max(self.danmaku_min_px_per_s * dt, 0.5 * max(h, 1.0)) and right < 0.5 * h
+
+    @staticmethod
+    def _head_of(part: str | None, whole: str | None) -> bool:
+        """``part`` reads like the start of ``whole``: danmaku comes in with its first character first.
+        (The last one in view is cut through, and often misread.) One character says too little."""
+        p, w = normalize(part), normalize(whole)
+        return len(p) >= 2 and len(w) >= 2 and shared_share(p, w[:len(p)]) >= Tracker.SAME_LINE_SHARE
+
+    @staticmethod
+    def _at_rest(tr: Track) -> bool:
+        """The box is where it was the last time."""
+        if len(tr.history) < 2:
+            return False
+        (_, x0, _, w0, *_), (_, x1, _, w1, *_) = tr.history[-2], tr.history[-1]
+        return max(abs((x1 - w1 / 2) - (x0 - w0 / 2)), abs((x1 + w1 / 2) - (x0 + w0 / 2))) < 0.25 * max(tr.h, 1.0)
 
     def _slot_for(self, b: TextBox, t: float) -> Slot:
         for s in self.slots:
