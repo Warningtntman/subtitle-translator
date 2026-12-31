@@ -4,14 +4,17 @@ Translates burnt-in Chinese subtitles from whatever video is playing on your scr
 
 It screenshots the screen a few times a second and runs OCR on everything it sees. It then scores each piece of text to decide which one is the subtitle and which is danmaku, watermarks or page UI. Only when the subtitle changes does it translate.
 
-Everything runs locally on the CPU except the translation call. The OCR models (PP-OCRv6 via RapidOCR) ship inside the pip package, about 30 MB, so nothing else gets downloaded.
+Everything runs locally on the CPU except the translation call, and with the offline translator nothing leaves your PC at all. The OCR models (PP-OCRv6 via RapidOCR) ship inside the pip package, about 30 MB, so nothing else gets downloaded.
+
+It runs on Windows only: the overlay, hotkeys, screen capture and tray icon use Win32 calls.
 
 ## Setup (Windows 10 2004+ / Windows 11)
 
 You need Python 3.10 to 3.13. RapidOCR doesn't support 3.14 yet. In PowerShell:
 
 ```powershell
-cd "C:\Users\ZachF\claude projects\Subtitles"
+git clone https://github.com/Warningtntman/subtitle-translator.git
+cd subtitle-translator
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 powershell -ExecutionPolicy Bypass -File scripts\create_shortcuts.ps1
@@ -39,8 +42,6 @@ Use whichever is handiest. None of the first three opens a terminal window.
 The control window opens and the tool starts scanning the whole primary screen. Play a video with Chinese subtitles and the translation shows up just above the bottom of the screen.
 
 Starting the app a second time doesn't run a second copy; it just brings the running one's window to the front. Add `--tray` to start without the window. If it can't start, you get a message box explaining why, and the details go to `startup_error.log`.
-
-On this PC, `python` is the Microsoft Store Python 3.13, which works. `py -3.13` points at a broken install in `C:\Python313`, so don't use it.
 
 To try it without a real video, open `scripts\fake_player.html` in a browser. It's a Bilibili-style page with timed subtitles, scrolling danmaku and a watermark.
 
@@ -75,7 +76,7 @@ In subtitle mode the overlay hides as soon as a new line appears and comes back 
 
 ## Version
 
-The version (now 1.2.0) shows in the control window's title bar and the tray tooltip, and `python run.py --version` prints it. What changed in each version is in [CHANGELOG.md](CHANGELOG.md). If a newer version is saved while the app is running, the control window tells you to restart it.
+The version shows in the control window's title bar and the tray tooltip, and `python run.py --version` prints it. What changed in each version is in [CHANGELOG.md](CHANGELOG.md). If a newer version is saved while the app is running, the control window tells you to restart it.
 
 ## Hotkeys
 
@@ -106,7 +107,7 @@ The lock is saved, so it survives restarts until you unlock.
 
 | Backend | Key | Notes |
 |---|---|---|
-| `google` (default) | none | Free Google web endpoint, the one deep-translator used. Google sometimes answers a network with a CAPTCHA page; yours did during testing. The tool spots that from the redirect in about 0.3 s and uses MyMemory for 10 minutes, doubling the wait up to an hour each time Google refuses again. |
+| `google` (default) | none | Free Google web endpoint, the one deep-translator used. It's unofficial and can stop working at any time. Google sometimes answers a network with a CAPTCHA page, as it did on the network used for testing. The tool spots that from the redirect in about 0.3 s and uses MyMemory for 10 minutes, doubling the wait up to an hour each time Google refuses again. |
 | `mymemory` | none | Free MyMemory API, about 5000 characters a day anonymously. 0.6 to 0.9 s per line in testing once the connection is warm. |
 | `local` | none | Offline. Qwen2.5-1.5B-Instruct (or the translation models Hy-MT2-1.8B and Index-Translate-2B, for better translations) run by llama.cpp on the CPU (`scripts\get_local_model.py` fetches it). 0.4 to 0.6 s per line while OCR runs, about 0.25 s on an idle machine. No quota and no internet needed. Best of the free options on internet slang ("这波操作666" becomes "This is awesome!"), but as a small model it occasionally gets who-did-what wrong. |
 | `deepl` | `DEEPL_AUTH_KEY` | Previous subtitle lines go along as DeepL's `context`. |
@@ -183,7 +184,7 @@ Saved translations are kept separately per model.
 
 The app starts llama.cpp's `llama-server` in the background on a private localhost port. That takes 1 to 2 seconds and happens as soon as you pick it, not at the first subtitle. The model uses about 1.5 GB of RAM while this translator is selected. It stops when you switch to another translator or quit, and Windows kills it too if the app crashes or is force-closed.
 
-An earlier benchmark on this laptop (Ryzen AI 5 340) against the alternatives, on a different set of lines, median time per line:
+An earlier benchmark on the same laptop (Ryzen AI 5 340) against the alternatives, on a different set of lines, median time per line:
 
 | | Idle | OCR on whole screen | OCR locked to subtitles |
 |---|---|---|---|
@@ -210,7 +211,7 @@ On the CPU, OCR and the model share it. When `local` is the translator and runs 
 
 Previous lines are not sent as context (`local.use_context: false`, and never to Hy-MT2). With context the 1.5B model got slower and less reliable, and once it returned the Chinese untranslated. If a reply comes back in Chinese anyway, the tool asks once more with a stricter prompt. A single Chinese character left in an otherwise translated line is dropped.
 
-The biggest remaining factor is the translator itself. On your network Google's free endpoint is blocked, so the free options are MyMemory at under a second or the local model at about half a second. DeepL (the free API plan needs a key), DeepSeek Flash and Claude Haiku are the fast keyed options; they haven't been timed yet because no keys were set during testing.
+The biggest remaining factor is the translator itself. Where Google's free endpoint is blocked, as it was during testing, the free options are MyMemory at under a second or the local model at about half a second. DeepL (the free API plan needs a key), DeepSeek Flash and Claude Haiku are the fast keyed options; they haven't been timed yet because no keys were set during testing.
 
 ## How it picks the subtitle
 
@@ -244,7 +245,7 @@ A second video from the same channel is harder: almost every caption is stylised
 
 A third video, recorded while the app ran live without danmaku, had two captions on screen at once in several places. One of them, a dark-blue "嗯？" beside "你好，有人吗？", was missed because text detection on the whole screen shrunk to 57% lost it. Searching the player area on its own at near full size finds it. Replaying all five recordings with that change, every caption found before was still found, plus "嗯？" and "兄弟—", and many lines read more fully, such as "(哈基煌，你已经输了！" instead of "(哈基煌，你已经输". Where heavy danmaku crosses the captions, some readings came out cleaner and some more garbled. New mistakes are brief: a leftover of a line as it faded out ("参你耶，海沫！") and a "博士" read off a thumbnail on the player's end screen after the video finished.
 
-`scripts/demo_ocr.py --live N` runs the same kind of check on whatever is on your screen.
+The recordings themselves aren't in the repository. `scripts/demo_ocr.py --live N` runs the same kind of check on whatever is on your screen.
 
 To see the scores for whatever is on your screen right now, run:
 
@@ -261,10 +262,10 @@ python scripts\demo_ocr.py                    # the synthetic Bilibili frames
 | `config.yaml` | Your settings, with comments. The app never writes to it. |
 | `state.json` | Changes you make from the control window, tray, settings or hotkeys (overlay and window position, lock region, translator). These override `config.yaml`. Delete it to reset. |
 | `translation_cache.json` | Cached translations. |
-
-Both are saved by writing a temporary file and swapping it in, so a crash during a save leaves the old file, never half of one.
 | `models\` | The offline translator's files: llama.cpp and the models (1.1-1.3 GB each). Delete a model's folder to remove it, or the whole folder to remove everything. |
 | `subtrans.log` | Log, including every subtitle and translation. |
+
+`state.json` and `translation_cache.json` are saved by writing a temporary file and swapping it in, so a crash during a save leaves the old file, never half of one. None of the files the app writes are tracked by git.
 
 ## Fast capture (optional)
 
@@ -274,7 +275,7 @@ It falls back to standard capture for anything it can't grab, such as a region s
 
 ## Optional GPU (DirectML)
 
-This laptop has an AMD Radeon 840M, so CUDA isn't an option, but DirectML works on any DX12 GPU:
+DirectML runs the OCR on any DirectX 12 GPU (AMD, Intel or NVIDIA), with no CUDA needed:
 
 ```powershell
 pip uninstall -y onnxruntime
@@ -316,7 +317,9 @@ subtrans/
   tracker.py            cross-frame tracking: static, moving (danmaku), changing spots
   scoring.py            subtitle heuristics and line merging
   framediff.py          frame-change check and video-area estimate
-  capture.py            mss capture: monitor / window / region / locked band
+  dedupe.py             fuzzy "is this the same subtitle" matching
+  ocrfix.py             safe fixes for common OCR misreadings before translation
+  capture.py            mss / dxcam capture: monitor / window / region / locked band
   translate/            google, mymemory, local (llama-server), deepl, claude, deepseek + cache + background service
   ui/                   control window, overlay, debug view, region picker, settings dialog
   win32.py, hotkeys.py  ctypes Win32 calls (click-through, capture exclusion, RegisterHotKey)
@@ -327,5 +330,15 @@ scripts/
   create_shortcuts.ps1  Desktop + Start menu shortcuts
   make_icon.py          draws assets/icon.ico
   get_local_model.py    downloads + verifies the offline translator's files into models/
+  eval_translators.py   times and scores the local models on the test captions
 tests/
+  data/translation_refs.json   167 OCR'd captions with reference translations
 ```
+
+## License
+
+The code is under the [MIT License](LICENSE).
+
+The files `scripts\get_local_model.py` downloads are not part of this repository and come under their own licenses: llama.cpp (MIT), Qwen2.5-1.5B-Instruct (Apache-2.0), Hy-MT2-1.8B (Apache-2.0) and Index-Translate-2B (Apache-2.0). The online translators are third-party services with their own terms; the Google and MyMemory ones are used without a key, within their free limits.
+
+This project is not affiliated with Bilibili, Google, Tencent, Alibaba, DeepL, DeepSeek or Anthropic.
