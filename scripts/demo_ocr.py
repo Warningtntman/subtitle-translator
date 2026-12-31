@@ -83,6 +83,13 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
 
     cfg = load_config(use_state=False)
+    shot = None
+    if args.image:
+        # (cv2.imread can't open a path with Chinese characters in it on Windows)
+        shot = cv2.imdecode(np.fromfile(args.image, np.uint8), cv2.IMREAD_COLOR) if args.image.is_file() else None
+        if shot is None:
+            sys.exit(f"can't read {args.image} as an image")
+        cfg.heuristics.confirm_new_boxes = False  # one picture: there is no second look to wait for
     o = cfg.ocr
     ocr = OcrEngine(det_limit_side_len=o.det_limit_side_len, det_limit_type=o.det_limit_type, box_thresh=o.box_thresh,
                     unclip_ratio=o.unclip_ratio, text_score=o.text_score, threads=o.threads,
@@ -115,7 +122,7 @@ def main() -> None:
         return
 
     if args.image:
-        frame = cv2.imread(str(args.image))
+        frame = shot
         res = engine.process(frame, t=0.0, debug=True, force=True)
         print_table(res, str(args.image))
         annotate(frame, res, args.out / f"{args.image.stem}_annotated.png")

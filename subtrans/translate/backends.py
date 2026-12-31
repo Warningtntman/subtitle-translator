@@ -97,6 +97,8 @@ class GoogleTranslator(Translator):
                                allow_redirects=False, timeout=self.timeout)
         if r.status_code in (301, 302, 403, 429):
             with self._lock:
+                if time.monotonic() < self._blocked_until:
+                    return None  # lines asked at the same time: one refusal, not one each
                 self._blocked_until = time.monotonic() + self._cooldown
                 log.warning("Google Translate is refusing this network (HTTP %d); using MyMemory for %d min",
                             r.status_code, self._cooldown // 60)

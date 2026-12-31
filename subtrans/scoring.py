@@ -49,9 +49,16 @@ class Scorer:
     def __init__(self, cfg: HeuristicsCfg) -> None:
         self.cfg = cfg
         self.pending_text: str | None = None
-        self._patterns = [re.compile(p) for p in cfg.ignore_patterns]
+        self._patterns = [self._compile(p) for p in cfg.ignore_patterns]
         # texts seen as small text in the video's top corners (watermarks): how many scans
         self._corner_texts: dict[str, int] = {}
+
+    @staticmethod
+    def _compile(pattern: str) -> re.Pattern:
+        try:
+            return re.compile(pattern)
+        except re.error as e:
+            raise ValueError(f"config.yaml, heuristics.ignore_patterns: {pattern!r} is not a valid pattern ({e})") from e
 
     # ------------------------------------------------------------ features
     def _geometry(self, b: TextBox, ref: Rect, locked: bool) -> dict[str, float]:
@@ -180,7 +187,8 @@ class Scorer:
             # quick (no danmaku): no second look needed, except in the top corners, where a one-off
             # misread of the channel watermark or logo would otherwise get through, and for an
             # unsure reading (text still fading in is often misread)
-            wait = not quick or self._in_corner_zone(b, ref) or bi in assembling or b.rec_score < c.quick_min_conf
+            wait = not quick or self._in_corner_zone(b, ref) or bi in assembling or b.rec_score < c.quick_min_conf \
+                or "cut" in b.features  # at the right edge of the video: a danmaku coming in, maybe
             if c.confirm_new_boxes and wait and b.features.get("hits", 2) < 2 and f["hysteresis"] == 0:
                 b.flags.add("new")
 
@@ -231,6 +239,8 @@ class Scorer:
                 # 'new' fragments may join, but not pieces of a line still fading in (quick mode):
                 # the caption is shown without that line, and with it once it has fully appeared
                 pool = [i for i, b in enumerate(boxes) if b.score > EXCLUDED and i not in used and i not in assembling]
+                if video_known and rx0 <= boxes[best_i].cx <= rx1:  # the page beside the video isn't part of it
+                    pool = [i for i in pool if boxes[i].x0 < rx1 and boxes[i].x1 > rx0]
                 group = self._merge(boxes, best_i, pool, ref)
             used.update(group)
             pick = self._build_pick(boxes, group, boxes[best_i].score)
@@ -270,6 +280,8 @@ class Scorer:
                     continue
                 if not (y0 <= o.cy <= y1 and 0.25 * lh <= o.h <= 1.2 * lh):
                     continue
+                if o.w > 2 * lh or o.raw_text:
+                    continue  # an English danmaku beside it, whose text was cleaned away
                 if -0.2 * lh <= o.x0 - x1 <= 1.0 * lh:
                     x1 = max(x1, o.x1)
                 elif -0.2 * lh <= x0 - o.x1 <= 1.0 * lh:
@@ -357,14 +369,16 @@ class Scorer:
         best_i, best_s = None, -1e9
         for i in candidates:
             b = boxes[i]
-            if b.flags & {"static", "pattern", "moving"}:
+            if b.flags & {"pattern", "moving"}:
                 continue
+            if "static" in b.flags and b.features.get("slot_distinct", 1.0) < 3:
+                continue  # page text (where captions change, it is one that stays up: a paused video)
             # The bar here is low, so always wait for a second sighting (danmaku that hasn't moved
             # yet, a scrap of fading text), even right where the last caption was.
             # (first_sighting=True: quick mode, or looking for one to translate early; the top
             # corners, where watermarks sit, still wait for a second look)
             if b.features.get("hits", 2) < 2 and (not first_sighting or self._in_corner_zone(b, ref)
-                                                    or b.rec_score < c.quick_min_conf):
+                                                    or b.rec_score < c.quick_min_conf or "cut" in b.features):
                 continue
             x, y = (b.cx - rx0) / rw, (b.cy - ry0) / rh
             if not (0 <= x <= 1 and 0 <= y <= 1):
@@ -385,7 +399,8 @@ class Scorer:
 
     @staticmethod
     def _lines(boxes: list[TextBox], group: list[int]) -> list[str]:
-        """Group boxes into text lines (top to bottom), joining same-line pieces left to right."""
+        """Group boxes into text lines (top to bottom), joining same-line pieces left to right, and
+        columns of vertical text right to left."""
         rows: list[list[int]] = []
         for i in sorted(group, key=lambda j: boxes[j].cy):
             b = boxes[i]
@@ -398,7 +413,8 @@ class Scorer:
                 rows.append([i])
         out = []
         for row in rows:
-            parts = [boxes[i].text or "" for i in sorted(row, key=lambda j: boxes[j].x0)]
+            columns = all(boxes[i].vertical for i in row)
+            parts = [boxes[i].text or "" for i in sorted(row, key=lambda j: boxes[j].x0, reverse=columns)]
             line = parts[0]
             for p in parts[1:]:
                 # CJK joins directly; Latin words need a space
@@ -422,13 +438,15 @@ class Scorer:
             gy0 = min(boxes[j].y0 for j in group)
             gy1 = max(boxes[j].y1 for j in group)
             gh = max(boxes[j].h for j in group)
+            # the size of its characters, which gaps are measured in: a column is one character wide
+            gs = max(boxes[j].w if boxes[j].vertical else boxes[j].h for j in group)
             if not (0.55 < o.h / max(gh, 1) < 1.8):
                 continue
             same_row = any(min(o.y1, boxes[j].y1) - max(o.y0, boxes[j].y0) > 0.5 * min(o.h, boxes[j].h)
                            for j in group)
             if same_row:
                 hgap = max(gx0 - o.x1, o.x0 - gx1)
-                if hgap <= 1.2 * gh and has_cjk(o.text):
+                if hgap <= 1.2 * gs and has_cjk(o.text):
                     group.append(i)
                 continue
             if len({round(boxes[j].cy / max(gh, 1)) for j in group}) >= c.max_lines:
@@ -440,7 +458,7 @@ class Scorer:
             if abs(o.cx - gx) > 0.15 * rw and abs(o.x0 - gx0) > 0.6 * gh:
                 continue
             gap = max(gy0 - o.y1, o.y0 - gy1)
-            if gap > 0.8 * gh:
+            if gap > 0.8 * gs:
                 continue
             group.append(i)
         return group

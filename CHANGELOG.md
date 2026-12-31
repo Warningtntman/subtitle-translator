@@ -2,6 +2,56 @@
 
 The version is in `subtrans/version.py` and shows in the control window's title bar, the tray tooltip and the first line the app writes to `subtrans.log`. `python run.py --version` prints it. When a newer version has been saved to disk while the app is running, the control window says so: restart the app to use it.
 
+## 1.10.0 - 2026-12-25
+
+Fixes and speed-ups from a second review of the whole program. The numbers come from generated screens and simulated danmaku, not from a new recording. Over 200 random simulated videos with 12 kinds of captions, 316 of 3189 captions were missed instead of 623, and 989 wrong lines were shown instead of 3552. In 60 fullscreen videos made of still pictures, 167 of 1646 were missed instead of 360.
+
+Captions and danmaku:
+
+- **Danmaku coming in from the right is no longer shown as a subtitle**: while a comment is still entering, its right end stays at the edge of the video and its box only gets wider, which didn't count as moving. In simulations with Chinese danmaku and no captions at all, 99–527 of about 550 comments were shown as subtitles, depending on their size; now 0–3.
+- **A caption that comes up where a danmaku just was is shown**: it took over the danmaku's "moving" mark, which was never cleared, so neither it nor the captions after it at that spot appeared. With random danmaku, 45–86 of 300 captions were lost where captions and danmaku are about the same size; now 3–4.
+- **Going fullscreen no longer loses the subtitles for over a minute**: scene cuts in the small player had fixed the video area there, and it was kept for 150 scans, with the captions below it. The first line shown came 83 s late in a simulation. It now takes about three changes of the whole screen (2 scans while the picture moves).
+- **A menu or dialog opened and closed over a still picture isn't taken for the video**: the two changes looked like two scene cuts.
+- **Captions stay up while a video in a window is paused**: the area where things move faded in the parts that move least, often the bottom, and the caption was then outside "the video". Danmaku that stops because of the pause isn't shown as captions.
+- **Text beside the player no longer joins a caption**: a caption near the edge of the player was joined with page text next to it at the same height (a chat, a list of videos).
+- **Short lines that share characters with the last one are translated** (是吗 → 是的, 好的 → 好吧, 我知道了 → 我不知道): they were taken for a misreading of the line before, and its English stayed up. When OCR is sure of both readings, a second look at the new line now decides.
+- **A changed line can't keep its old translation**: whether a box still held the same text was judged from a 64-bit fingerprint of its pixels, which missed a third or more of changes of one or two characters, and everything in the lower half of a vertical line. A small copy of the pixels is compared instead.
+- **The best candidate is always read**: with eight or more danmaku a little taller than the caption inside a small player, the caption was never read at all.
+- A second caption no longer flickers or stays behind when the first one ends, is read again more surely, or is a longer line with the same words in it.
+- A caption away from the bottom, on a still picture, gets its second look at the next scan instead of up to 2 s later, and stays up while the video is paused.
+- Vertical columns are joined only when they stand side by side, and in the right order. Blanking out Latin letters no longer cuts into a column's width.
+- OCR clean-up before the local model leaves 买一送一, 三缺一, 百里挑一, 令年轻人 and the like alone.
+
+Windows, monitors and settings:
+
+- **Window capture survives the lock screen**: after a few failed grabs the window was looked up again by the title it had when you picked it, so if a new video had started, scanning ended with "window not found".
+- **Picking a window picks that window**: the first window whose title merely contained the picked one was used. A window hidden to the tray no longer counts as visible, and the app's own windows aren't offered.
+- **The overlay follows the monitor** picked in the tray menu or control window, and moves with the player when the window moves. Monitors plugged in later show up in the control window, and with the main display listed second the overlay no longer lands on the other one.
+- **Lock right after Unlock** saves the right band, and a locked band of which less than 70% still fits the window isn't used.
+- **Fast capture (dxcam) keeps working after a change of resolution**, instead of silently switching to the slower method.
+- **Restarting right after Quit works**: while the old copy finished a translation, the new one said "already running" and closed.
+- Start-up problems (a missing API key, an unknown translator, a bad ignore pattern) are shown in the window instead of only in the log, and "scan failed; retrying" stays up for as long as that's true.
+- Pressing OK in Settings saves only what you changed. Opacity crept down 1% each time, and a scan interval or font size outside the slider's range was cut to fit.
+- `--no-state` no longer writes to `state.json`.
+- Overlay text: long Chinese lines with a space in them wrap, and a line with `<` or `&` in it shows as it is.
+
+Translators:
+
+- **An answer from the last model isn't saved as the new model's** when you switch while a line is being translated.
+- Quotes are only removed when they wrap the whole line (「好」和「不好」 lost its outer ones), a line that is the same in Traditional Chinese isn't rejected as untranslated, several lines refused by Google at once count as one refusal, and a line sent again to a new translator no longer gets itself as context.
+- The window names the translator that really answered (MyMemory when Google refuses).
+- Lines the local models translated before are translated once more, because the clean-up changed.
+
+Speed:
+
+- **A paused video or still page costs next to nothing**: a picture that is exactly the same as on the last scan isn't searched or read again. The check every 2 s takes 12 ms instead of 318, and in 16 s of a still screen the app used 1.5 s of CPU time instead of 8.1.
+- **Text boxes are read side by side**, four at a time, or two while the local model shares the CPU. The results are identical: 8 boxes take 69 ms instead of 136 (93 with two).
+- **Fewer boxes are read again**: a caption found a few pixels off from the last scan is recognised as the same one (5 readings per scan instead of 7–8), and the area around the player is searched again only when something changed there.
+- **Preparing the picture for text detection** takes 3 ms instead of 25, bit for bit the same.
+- Together, a scan of a 2256x1504 screen takes 245 ms instead of 297 with the player in a window, and 229 instead of 282 fullscreen (4 OCR threads, danmaku on).
+- **The local models are 4–17% faster on the CPU**: llama.cpp's Vulkan build used the graphics chip a little even with no layers on it. Median per line: Hy-MT2 460 → 382 ms, Index-Translate 1116 → 935 ms, Qwen 331 → 317 ms. About a quarter of the lines are worded differently, scoring the same or slightly better against the reference translations.
+- Tried and dropped: onnxruntime's memory arena (8–20 ms per scan for about 200 MB more memory), and a single-threaded reader for each box (slower with one or two boxes on screen).
+
 ## 1.9.0 - 2026-11-14
 
 Fixes from a review of the whole code base.

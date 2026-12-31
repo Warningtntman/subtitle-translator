@@ -29,7 +29,7 @@ DEFAULT_STATE_PATH = ROOT / "state.json"
 @dataclass
 class CaptureCfg:
     source: str = "screen"  # screen | window | region
-    monitor: int = 1  # mss index: 1 = primary monitor
+    monitor: int = 1  # from 1, in the order Windows lists them (the main one is mostly 1)
     method: str = "mss"  # mss = Windows GDI (~50-60 ms per 2256x1504 grab) | dxcam = DXGI desktop duplication (~9 ms)
     window_title: str = ""  # substring match, used when source == window
     region: list[int] | None = None  # [left, top, width, height] physical px, source == region
@@ -55,7 +55,7 @@ class OcrCfg:
     unclip_ratio: float = 1.6
     text_score: float = 0.5  # drop recognitions below this confidence
     max_rec_candidates: int = 8  # two_stage: recognize at most this many new boxes per tick
-    always_recognize_top: int = 3  # re-read the best N candidates every tick (never reuse their text)
+    always_recognize_top: int = 3  # the best N candidates are read first, before the rest
     debug_max_rec: int = 80  # in debug mode recognize up to this many
     threads: int = 0  # onnxruntime intra-op threads, 0 = library default
     use_directml: bool = False  # needs onnxruntime-directml instead of onnxruntime
@@ -333,7 +333,8 @@ def load_config(config_path: Path | str | None = None, state_path: Path | str | 
     else:
         log.info("no %s, using built-in defaults", cpath)
     spath = Path(state_path) if state_path else DEFAULT_STATE_PATH
-    cfg._state_path = spath
+    # without the saved settings nothing is saved either: only this run's changes would replace them
+    cfg._state_path = spath if use_state else None
     if use_state and spath.exists():
         try:
             state = json.loads(spath.read_text(encoding="utf-8"))

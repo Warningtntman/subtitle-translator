@@ -116,6 +116,7 @@ class TranslationCache:
             try:
                 write_atomic(self.path, "{}")
             except OSError as e:
+                self._dirty = True  # in use by another program, say: try again at the next save
                 log.warning("could not clear translation cache file: %s", e)
         return n
 
@@ -200,25 +201,30 @@ class TranslationService:
         # Captions still waiting for their English, or whose translation failed, go to the new
         # translator: the old one is closed under its requests, and its failures aren't shown.
         for slot, text in retry:
-            self.submit(text, slot)
+            self.submit(text, slot, again=True)
 
-    def submit(self, text: str, slot: int = 0) -> None:
+    def submit(self, text: str, slot: int = 0, again: bool = False) -> None:
+        """Translate a caption's line. ``again``: it was submitted before, to another translator."""
         tr = self.translator
         key = self.cache.key(tr.cache_tag, text)
         with self._lock:
             self._wanted[slot] = key
             self._unresolved[slot] = text
         cached = self._cached(tr, text)
+        if cached is None:
+            cached = self._start(tr, text, key, required=True, again=again)
         if cached is not None:
             with self._lock:
-                self._unresolved.pop(slot, None)
-            self._remember(text)
-            self.on_result(text, cached, None)
+                waiting = self._unresolved.pop(slot, None) is not None
+            if not again:
+                self._remember(text)
+            if waiting:  # else the early translation that just finished has reported it
+                self.on_result(text, cached, None)
             return
-        self._start(tr, text, key, required=True)
         # Context for the lines after this one: remembered now, not when its translation is done,
         # or a line submitted while this one is still translating would be sent without it.
-        self._remember(text)
+        if not again:
+            self._remember(text)
 
     def withdraw(self, slot: int) -> None:
         with self._lock:
@@ -238,15 +244,26 @@ class TranslationService:
             return
         self._start(tr, text, self.cache.key(tr.cache_tag, text), required=False)
 
-    def _start(self, tr: Translator, text: str, key: str, required: bool) -> None:
+    def _start(self, tr: Translator, text: str, key: str, required: bool, again: bool = False) -> str | None:
+        """Start translating ``text``. Returns its translation if it is there after all."""
         with self._lock:
             if self._closed or self._inflight.get(key) is tr:
-                return  # already on its way; the running job reports it if it's wanted by then
+                return None  # already on its way; the running job reports it if it's wanted by then
+            # A job caches its translation, then leaves _inflight. One that did both since the caller
+            # looked in the cache would be missed, and the line translated a second time.
+            done = self._cached(tr, text)
+            if done is not None:
+                return done
             if not required and len(self._inflight) >= self.max_workers:
-                return  # don't let guesses crowd out the real subtitle
+                return None  # don't let guesses crowd out the real subtitle
             self._inflight[key] = tr
             ctx = list(self.context)
+            if again and text in ctx:  # the lines before it, not itself or those after it
+                ctx = ctx[:len(ctx) - 1 - ctx[::-1].index(text)]
+            elif ctx and ctx[-1] == text:
+                ctx.pop()
         self._pool.submit(self._job, tr, text, key, ctx)
+        return None
 
     def _remember(self, text: str) -> None:
         with self._lock:
@@ -267,7 +284,7 @@ class TranslationService:
         with self._lock:
             if self._inflight.get(key) is tr:
                 del self._inflight[key]
-            wanted = key in self._wanted.values() and not self._closed
+            wanted = not self._closed and any(k == key and s in self._unresolved for s, k in self._wanted.items())
             if err and tr is not self.translator:
                 wanted = False  # closed by a translator switch; the new one was asked instead
             if wanted and not err:

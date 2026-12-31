@@ -16,8 +16,10 @@ import re
 
 _CJK = "㐀-䶿一-鿿"
 # characters after which a line-final 一 is a real "one": 第一 唯一 统一 万一 之一 同一 周一 二选一 一对一 ...
+# and pairs of characters: 买一送一 三缺一 百里挑一 以一打一 选项一 方案一, but 别打一 is 别打——
 _REAL_YI_PREV = "一为第唯统万之同专归十周初高大单逐不合选对比加减乘除如划惟期拜号卷其任二三四五六七八九零〇百千"
-_TRAIL_YI = re.compile(rf"(?<=[{_CJK}])(?<![{_REAL_YI_PREV}])一{{1,2}}(?=$|\s|[)）」』])")
+_REAL_YI_PAIRS = ("一送", "三缺", "里挑", "一打", "一敌", "选项", "方案")
+_TRAIL_YI = re.compile(rf"(?<=[{_CJK}])(?<![{_REAL_YI_PREV}])" + "".join(f"(?<!{p})" for p in _REAL_YI_PAIRS) + rf"一{{1,2}}(?=$|\s|[)）」』])")
 _INTERJ = "嗯啊呃哦噢唔额诶欸哎唉哈呜嘿哼呀哇喂"
 _TRAIL_COLON = re.compile(rf"(?<=[{_INTERJ}])[:：](?=$|\s)")
 # a stuttered first syllable whose dash was not read: 难难道说 -> 难道说. Only before these common
@@ -28,9 +30,9 @@ _STUTTER_WORDS = ("难道", "怎么", "什么", "为什", "这个", "那个", "�
 _STUTTER = re.compile(r"(?:(?<=^)|(?<=[\s(（，,。！!？?…—]))([%s])\1(?=[%s])" % (
     "".join(sorted({w[0] for w in _STUTTER_WORDS})), _CJK))
 # 今 read as 令 (they differ by one stroke): "令日的胜负", "令天". At the start of a phrase 令日 / 令天 /
-# 令年 / 令晚 / 令后 is never right; after another character it can be (下令日夜兼程, 命令), and
-# 令天下 is a real phrase, so those are left alone.
-_JIN = re.compile(rf"(?<![{_CJK}])令(?=日|天(?!下)|年|晚|后)")
+# 令年 / 令晚 / 令后 is never right, unless it is 令 ("makes") before a longer word: 令天下, 令日本震惊,
+# 令年轻人着迷, 令后人敬仰, 令天才也头疼 (but 今天才知道). After another character it can be right (下令日夜兼程, 命令).
+_JIN = re.compile(rf"(?<![{_CJK}])令(?=日(?![本月])|天(?!下|才[也们都]|地(?!铁)|空(?!气))|年(?![轻幼])|晚(?!辈)|后(?!人(?!类)|[世来辈]))")
 
 
 def clean_ocr(text: str, stutter: str = "") -> str:

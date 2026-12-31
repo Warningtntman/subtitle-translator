@@ -51,7 +51,7 @@ def test_a_failed_screen_grab_does_not_stop_scanning(monkeypatch):
 
         def __init__(self, method="mss"):
             FlakyCapturer.made += 1
-            self.method, self.notice, self.grabs = method, "", 0
+            self.method, self.notice, self.grabs, self.window = method, "", 0, (None, "")
 
         def capture_rect(self, cfg, lock, locked):
             return (0, 0, 640, 360), (0, 0, 640, 360), "fake screen", False
@@ -102,6 +102,7 @@ def test_the_captured_window_is_kept_when_its_title_changes(cap, monkeypatch):
     monkeypatch.setattr(win32, "is_window", lambda hwnd: hwnd == 42)
     state = {"rect": (10, 20, 1600, 900)}
     monkeypatch.setattr(win32, "window_rect", lambda hwnd: state["rect"])
+    monkeypatch.setattr(win32, "is_minimised", lambda hwnd: state["rect"] is None)
     cfg = CaptureCfg(source="window", window_title="视频一_哔哩哔哩_bilibili - Google Chrome")
     assert cap.source_rect(cfg)[0] == (10, 20, 1600, 900)
     state["rect"] = None  # minimised (and meanwhile the tab moved on to another video)

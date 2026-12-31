@@ -14,7 +14,7 @@ from subtrans.capture import Capturer
 class FakeCam:
     def __init__(self, rect, fail=False):
         l, t, r, b = rect
-        self._output = types.SimpleNamespace(desc=types.SimpleNamespace(
+        self._output = types.SimpleNamespace(update_desc=lambda: None, desc=types.SimpleNamespace(
             DesktopCoordinates=types.SimpleNamespace(left=l, top=t, right=r, bottom=b)))
         self.fail = fail
         self.regions = []
@@ -89,3 +89,50 @@ def test_missing_dxcam_falls_back(monkeypatch):
 def test_standard_method_never_touches_dxcam(fake_dxcam, monkeypatch):
     cap = make(monkeypatch, method="mss")
     assert cap.grab((0, 0, 10, 10))[0, 0, 0] == 0 and fake_dxcam[0].regions == []
+
+
+def test_dxcam_keeps_working_after_the_resolution_goes_up(fake_dxcam, monkeypatch):
+    """The display's rectangle was remembered from the first grab: after a change to a higher
+    resolution the screen never fitted it again, and every grab silently used the slow method."""
+    cap = make(monkeypatch)
+    dc = fake_dxcam[0]._output.desc.DesktopCoordinates
+    dc.right, dc.bottom = 1920, 1080
+    assert cap.grab((0, 0, 1920, 1080))[0, 0, 0] == 9
+    dc.right, dc.bottom = 2256, 1504  # dxcam updates this when the display changes
+    f = cap.grab((0, 0, 2256, 1504))
+    assert f.shape == (1504, 2256, 3) and f[0, 0, 0] == 9
+
+
+def test_dxcam_notices_a_higher_resolution_without_a_grab_in_between(fake_dxcam, monkeypatch):
+    """dxcam reads the display's rectangle again only when a grab goes wrong. Paused during the change,
+    the first area to grab didn't fit the old rectangle, so dxcam was never asked again."""
+    cap = make(monkeypatch)
+    out = fake_dxcam[0]._output
+    dc = out.desc.DesktopCoordinates
+    dc.right, dc.bottom = 1920, 1080
+    assert cap.grab((0, 0, 1920, 1080))[0, 0, 0] == 9
+    out.update_desc = lambda: (setattr(dc, "right", 2256), setattr(dc, "bottom", 1504))
+    f = cap.grab((0, 0, 2256, 1504))
+    assert f.shape == (1504, 2256, 3) and f[0, 0, 0] == 9
+
+
+def test_a_dxcam_frame_smaller_than_the_area_is_not_used(fake_dxcam, monkeypatch):
+    """A frame from before a display change would come out cut short."""
+    cap = make(monkeypatch)
+    monkeypatch.setattr(fake_dxcam[0], "grab", lambda **k: np.full((600, 800, 3), 7, np.uint8))
+    f = cap.grab((100, 500, 1000, 400))
+    assert f.shape == (400, 1000, 3) and f[0, 0, 0] == 0  # mss
+
+
+def test_a_frame_grabbed_while_the_displays_change_places_is_not_used(fake_dxcam, monkeypatch):
+    """dxcam finds that out during the grab: the frame then shows another place than the one asked for."""
+    cap = make(monkeypatch)
+    cam, dc = fake_dxcam[0], fake_dxcam[0]._output.desc.DesktopCoordinates
+    grab = cam.grab
+
+    def moved_meanwhile(**k):
+        dc.left, dc.right = 1920, 1920 + 2256
+        return grab(**k)
+
+    monkeypatch.setattr(cam, "grab", moved_meanwhile)
+    assert cap.grab((0, 0, 300, 200))[0, 0, 0] == 0  # mss
