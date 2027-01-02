@@ -202,6 +202,8 @@ class WindowCfg:
     show_on_start: bool = True  # open the control window at startup (False = start in the tray)
     always_on_top: bool = False
     position: list[int] | None = None  # [x, y] logical px, remembered when the window is hidden
+    size: list[int] | None = None  # [width, height] logical px of the full form, remembered like the position
+    compact: bool = False  # only the status, the captions and the main buttons ("Less" / "More")
 
 
 @dataclass

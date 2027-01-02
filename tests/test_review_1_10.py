@@ -431,10 +431,11 @@ def window(qapp):
 def test_text_from_the_screen_is_never_read_as_html(window):
     from PySide6.QtCore import Qt
 
-    window.set_status("ok", "Running")
-    window.set_source_desc("window 'a <b>video</b> & more'")
-    assert "a &lt;b&gt;video&lt;/b&gt; &amp; more" in window.status.text()
-    assert window.src.textFormat() == Qt.PlainText and window.dst.textFormat() == Qt.PlainText
+    window.set_status("ok", "Running <b>x</b> & more")
+    assert "Running &lt;b&gt;x&lt;/b&gt; &amp; more" in window.status.text()
+    window.show_captions([("<b>一</b>", "<i>one</i>", "")])
+    for label in (window.source, window.problem, window.message, window.rows[0].src, window.rows[0].dst):
+        assert label.textFormat() == Qt.PlainText
 
 
 def test_minimising_the_window_is_not_hiding_it_to_the_tray(window, monkeypatch):
@@ -669,7 +670,7 @@ def test_a_line_sent_to_a_new_translator_is_not_its_own_context():
 
     failed = threading.Event()
     svc = TranslationService(Failing(), TranslationCache(None),
-                             lambda text, out, err: failed.set() if text == "你在哪里" else None)
+                             lambda text, out, err, gen: failed.set() if text == "你在哪里" else None)
     svc.submit("早上好")
     svc.submit("你在哪里")
     assert failed.wait(5)
@@ -698,7 +699,7 @@ def test_two_captions_sent_to_a_new_translator_keep_their_own_context():
             seen[text] = list(context)
             return "English"
 
-    svc = TranslationService(Failing(), TranslationCache(None), lambda text, out, err: failed.append(text))
+    svc = TranslationService(Failing(), TranslationCache(None), lambda text, out, err, gen: failed.append(text))
     svc.submit("早上好")
     svc.submit("上面的字幕", 0)
     svc.submit("下面的字幕", 1)
@@ -769,7 +770,7 @@ def test_start_up_warnings_are_shown(controller, monkeypatch):
     cfg = load_config(use_state=False)
     cfg.translate.backend, cfg.window.show_on_start = "deepl", True
     c = controller(cfg)
-    assert "DEEPL_AUTH_KEY not set" in c.window.message.text()
+    assert "DEEPL_AUTH_KEY not set" in c.window.problem.text()
 
 
 def test_quitting_lets_a_new_start_in_only_once_everything_is_saved(controller, monkeypatch):

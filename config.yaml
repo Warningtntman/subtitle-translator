@@ -11,7 +11,7 @@ capture:
                             # falls back to mss for anything it can't grab
   window_title: ""          # for source: window - part of the window title, e.g. "bilibili"
   region: null              # for source: region - [left, top, width, height] in physical pixels
-  interval_s: 0.4           # grab + OCR every N seconds (lower = snappier, more CPU)
+  interval_s: 0.4           # grab + OCR every N seconds (lower = snappier, more CPU; a scan of a moving picture takes 0.1 to 0.3 s anyway)
   locked_interval_s: 0.2    # same, while locked to the subtitle band (scanning the band takes ~60 ms)
   force_ocr_every_s: 2.0    # OCR at least this often even if the screen didn't change
   diff_mean_threshold: 1.0  # frame-diff: mean gray change (0-255) that counts as "changed"
@@ -134,7 +134,7 @@ overlay:
   position_mode: fixed      # fixed = bottom of the screen (or where you moved it)
                             # subtitle = on top of the original Chinese subtitle, covering it
   cover_opacity: 0.8        # background opacity in subtitle mode (0.97 hides the Chinese fully; 0.8 is partly see-through)
-  transparent_bg: false     # true = no background box, just the text with its outline (the Chinese shows through in subtitle mode)
+  transparent_bg: false     # true = no background box, just the text with its outline (in subtitle mode above the Chinese line)
   follow_font_scale: 0.6    # subtitle mode: font size = original subtitle line height x this
   cover_margin: 4           # subtitle mode: how far the box reaches past the original line (px)
   padding_x: 12             # space between the text and the edge of the box (px)
@@ -149,7 +149,9 @@ overlay:
 window:                     # the control window
   show_on_start: true       # false = start hidden in the tray (click the tray icon to open it)
   always_on_top: false
-  position: null            # remembered automatically
+  position: null            # remembered automatically, like the next two
+  size: null                # [width, height] of the full form
+  compact: false            # true = only the captions and the main buttons ("Less" / "More")
 
 hotkeys:                    # modifiers: ctrl, alt, shift, win
   toggle_run: ctrl+alt+p

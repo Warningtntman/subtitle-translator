@@ -81,17 +81,24 @@ class Pipeline:
     def __init__(self, cfg: Config, on_subtitle: Callable[[str, str, "SubRect | None", int], None],
                  on_debug: Callable[[DebugSnapshot], None] | None = None,
                  on_status: Callable[[str], None] | None = None,
-                 on_prefetch: Callable[[str], None] | None = None) -> None:
-        """on_subtitle(text, kind, rect, slot): kind 'new' = new subtitle text, 'move' = the same
-        text is somewhere else now, 'clear' = hide.
+                 on_prefetch: Callable[[str], None] | None = None,
+                 on_state: Callable[[str, str], None] | None = None) -> None:
+        """on_subtitle(text, kind, rect, slot): kind 'new' = new subtitle text, 'better' = a better
+        reading of the line that is there, 'move' = the same text is somewhere else now, 'clear' = hide.
         rect = (x0, y0, x1, y1, line_height) of the subtitle on screen, physical px. slot = which
         caption (several can be on screen at once, see heuristics.max_captions).
-        on_prefetch(text): a line that will probably be the next subtitle (translate it early)."""
+        on_prefetch(text): a line that will probably be the next subtitle (translate it early).
+        on_state(state, detail): what the worker is doing now, each time that changes: loading | ready
+        (nothing scanned yet) | scanning (detail: what) | missing (the window to scan is gone or minimised) |
+        failing (scans fail; it goes on trying) | dead (it has ended for good). on_status(text) says the
+        same and more (answers to lock and unlock) in words."""
         self.cfg = cfg
         self.on_subtitle = on_subtitle
         self.on_prefetch = on_prefetch
         self.on_debug = on_debug or (lambda s: None)
         self.on_status = on_status or (lambda s: None)
+        self.on_state = on_state or (lambda state, detail: None)
+        self.state = ("loading", "")
         self.paused = False
         self.debug = False
         self._mask_rects: list[Rect] = []
@@ -148,8 +155,14 @@ class Pipeline:
         return bool(self.cfg.lock.locked_rect)
 
     # -------------------------------------------------------------- worker
+    def _set_state(self, state: str, detail: str = "") -> None:
+        if (state, detail) != self.state:
+            self.state = (state, detail)
+            self.on_state(state, detail)
+
     def _run(self) -> None:
         cfg = self.cfg
+        self.on_state(*self.state)
         self.on_status("loading OCR models...")
         what = "OCR failed to start"
         try:
@@ -161,6 +174,7 @@ class Pipeline:
         except Exception as e:  # noqa: BLE001
             log.exception(what)
             self.on_status(f"{what}: {e}")
+            self._set_state("dead", f"{what}: {e}")
             return
         state = CaptionSlots(cfg.subtitle)
         sampler = LockSampler(cfg.lock)
@@ -171,6 +185,7 @@ class Pipeline:
         failures = 0
         self.ready.set()
         self.on_status("running")
+        self._set_state("ready")
         try:
             while not self._stop.is_set():
                 t0 = time.monotonic()
@@ -186,6 +201,7 @@ class Pipeline:
                         if desc != last_desc:
                             self.on_status(desc)
                             last_desc = desc
+                        self._set_state("missing", desc)
                         if not source_gone:  # window closed or minimised: take its captions down
                             self._clear_all(state)
                             source_gone = True
@@ -204,6 +220,8 @@ class Pipeline:
                     if desc != last_desc:  # only now: a failed grab's message stays until a grab works
                         self.on_status(desc)
                         last_desc = desc
+                    if not failures:  # else once a scan has worked: with each retry it seemed to run again
+                        self._set_state("scanning", desc)
                     if cap.notice:
                         self.on_status(cap.notice)
                         cap.notice = ""
@@ -213,6 +231,7 @@ class Pipeline:
                     self.last_result = res
                     self._emit(res, rect, state, sampler, engine, src, t0, lock_on)
                     failures = 0
+                    self._set_state("scanning", desc)
                 except Exception as e:  # noqa: BLE001 - keep scanning: a grab can fail (lock screen,
                     # UAC prompt, display change) and one bad frame mustn't end it for good
                     failures += 1
@@ -221,6 +240,7 @@ class Pipeline:
                     if failures == 1:
                         self.on_status(f"scan failed ({type(e).__name__}); retrying")
                         last_desc = ""  # say what's being scanned again once it works
+                    self._set_state("failing", type(e).__name__)
                     if failures % 3 == 0:  # e.g. the monitors changed under the screen grabber
                         cap = self._new_capturer(cap)
                     self._stop.wait(min(5.0, 0.5 * failures))
@@ -232,6 +252,7 @@ class Pipeline:
         except Exception:  # noqa: BLE001
             log.exception("pipeline crashed")
             self.on_status("pipeline crashed - see log")
+            self._set_state("dead", "scanning crashed (subtrans.log says why); restart the app")
         finally:
             cap.close()
 
@@ -287,7 +308,7 @@ class Pipeline:
         for slot, text, r in state.update([(p.text, p.rect, p.conf) for p in picks], t, res.ocr_ran):
             if text:
                 self._told[slot] = (on_screen(r), origin)
-                self.on_subtitle(text, "new", self._told[slot][0], slot)
+                self.on_subtitle(text, "new" if state.slots[slot].new_line else "better", self._told[slot][0], slot)
             else:
                 self._told.pop(slot, None)
                 self.on_subtitle("", "clear", None, slot)
@@ -349,6 +370,7 @@ class Pipeline:
                 engine.reset()
                 sampler.clear()
                 self.last_result = None
+                self._set_state("ready")  # what it scans now is reported even if it has the same name
             elif cmd == "unlock":
                 cfg.set("lock.locked_rect", None)
                 cfg.set("lock.locked_relative_to_window", False)

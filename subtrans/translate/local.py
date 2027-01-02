@@ -208,9 +208,9 @@ class LocalLLMTranslator(Translator):
 
     def available(self) -> tuple[bool, str]:
         if not self.exe.exists():
-            return False, f"llama-server not found at {self.exe} (run scripts\\get_local_model.py)"
+            return False, f"run scripts\\get_local_model.py first (llama-server not found at {self.exe})"
         if not self.model.exists():
-            return False, f"model not found at {self.model} (run scripts\\get_local_model.py)"
+            return False, f"run scripts\\get_local_model.py first (model not found at {self.model})"
         return True, f"offline: {self.model.name}"
 
     # ------------------------------------------------------------- server

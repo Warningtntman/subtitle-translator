@@ -55,6 +55,7 @@ class FrameDiff:
     def reset(self) -> None:
         self._ocr_ref: np.ndarray | None = None
         self._prev: np.ndarray | None = None
+        self._prev_t = 0.0
         self._heat: np.ndarray | None = None
         self._updates = 0
         self._scale = 1.0
@@ -106,9 +107,18 @@ class FrameDiff:
     def mark_ocr(self, small: np.ndarray) -> None:
         self._ocr_ref = small
 
+    MOTION_EVERY_S = 0.35  # every count of updates here was set for scans about 0.4 s apart
+
     STILL_FRAC = 0.005  # of the screen: a clock, a cursor or a spinner may move on a still one
 
-    def update_motion(self, small: np.ndarray) -> None:
+    def update_motion(self, small: np.ndarray, t: float | None = None) -> None:
+        """``t``: when the frame was grabbed. Of frames closer together than MOTION_EVERY_S only some are
+        used: from one to the next hardly anything has moved in a slow scene, and the area came out too
+        small. (Unchanged screens are looked at every 0.1 s with a short interval.)"""
+        if t is not None and self._prev is not None and self._prev.shape == small.shape:
+            if 0 <= t - self._prev_t < self.MOTION_EVERY_S:
+                return
+        self._prev_t = t if t is not None else 0.0
         if self._prev is not None and self._prev.shape == small.shape:
             moving = (cv2.absdiff(small, self._prev) > 8).astype(np.float32)
             if self._heat is None:

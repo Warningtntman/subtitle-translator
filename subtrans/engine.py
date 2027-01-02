@@ -238,7 +238,7 @@ class SubtitleEngine:
         t_start = time.perf_counter()
         h, w = frame.shape[:2]
         small = self.diff.small(frame)
-        self.diff.update_motion(small)
+        self.diff.update_motion(small, t)
         video = self.diff.video_rect()
 
         changed = self.diff.changed_since_ocr(small) or self._bands_changed(frame)

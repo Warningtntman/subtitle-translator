@@ -12,17 +12,10 @@ import subtrans.app as app_module
 
 def make_controller(cfg, tmp_path: Path, translator=None, in_tray: bool = False):
     """translator: used instead of create_translator(cfg.translate)."""
-    from PySide6.QtCore import QObject, Qt, QTimer, Signal
-    from PySide6.QtGui import QAction, QActionGroup, QIcon, QPixmap
-    from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
+    from PySide6.QtGui import QIcon, QPixmap
+    from PySide6.QtWidgets import QApplication
 
-    from subtrans import win32
-    from subtrans.pipeline import DebugSnapshot, Pipeline
-    from subtrans.ui.control_window import BACKEND_LABELS, ControlWindow
-    from subtrans.ui.debug_overlay import DebugOverlay
-    from subtrans.ui.overlay import SubtitleOverlay
-    from subtrans.ui.region_select import RegionSelector
-    from subtrans.ui.settings_dialog import SettingsDialog
+    from subtrans.pipeline import Pipeline
 
     class StillPipeline(Pipeline):
         def start(self) -> None:
@@ -44,13 +37,11 @@ def make_controller(cfg, tmp_path: Path, translator=None, in_tray: bool = False)
     cls = next(n for n in run_gui.body if isinstance(n, ast.ClassDef) and n.name == "Controller")
     code = "\n" * (cls.lineno - 1) + textwrap.dedent(" " * cls.col_offset + ast.get_source_segment(src, cls))
     ns = dict(vars(app_module))
-    ns.update(QObject=QObject, Qt=Qt, QTimer=QTimer, Signal=Signal, QAction=QAction, QActionGroup=QActionGroup,
-              QInputDialog=QInputDialog, QMenu=QMenu, QMessageBox=QMessageBox, QSystemTrayIcon=QSystemTrayIcon,
-              cfg=cfg, app=QApplication.instance() or QApplication([]), start_in_tray=in_tray,
-              win32=win32, DebugSnapshot=DebugSnapshot, Pipeline=StillPipeline, HotkeyThread=NoHotkeys,
-              BACKEND_LABELS=BACKEND_LABELS, ControlWindow=ControlWindow, DebugOverlay=DebugOverlay,
-              SubtitleOverlay=SubtitleOverlay, RegionSelector=RegionSelector, SettingsDialog=SettingsDialog,
-              ROOT=tmp_path, make_icon=lambda active: QIcon(QPixmap(16, 16)))
+    imports = [n for n in run_gui.body if isinstance(n, (ast.Import, ast.ImportFrom))]
+    exec(compile(ast.Module(body=imports, type_ignores=[]), app_module.__file__, "exec"), ns)
+    ns.update(cfg=cfg, app=QApplication.instance() or QApplication([]), start_in_tray=in_tray,
+              Pipeline=StillPipeline, HotkeyThread=NoHotkeys, ROOT=tmp_path,
+              make_icon=lambda active: QIcon(QPixmap(16, 16)))
     if translator is not None:
         ns["create_translator"] = lambda cfg: translator
     cfg._state_path = None
@@ -59,9 +50,11 @@ def make_controller(cfg, tmp_path: Path, translator=None, in_tray: bool = False)
 
 
 def close_controller(ctl) -> None:
+    if ctl._settings is not None:
+        ctl._settings.reject()
     ctl.window._quitting = True
     ctl.service.close()
-    for w in (*ctl.overlays(), ctl.window, ctl.tray):
+    for w in (*ctl.overlays(), ctl.note, ctl.window, ctl.tray, ctl.debug_view):
         w.hide()
     for timer in (ctl._mask_timer, ctl._version_timer, ctl._save_timer):
         timer.stop()

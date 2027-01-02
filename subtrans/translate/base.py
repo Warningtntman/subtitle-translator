@@ -177,6 +177,7 @@ class TranslationService:
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="translate")
         self._lock = threading.Lock()
         self._inflight: dict[str, Translator] = {}  # cache key -> the translator working on it
+        self.generation = 0  # counts translator switches; on_result gets that of the switch it answers
         self._wanted: dict[int, str] = {}  # caption slot -> cache key of the line wanted there
         self._unresolved: dict[int, str] = {}  # caption slot -> its line, until it is translated
         self._closed = False
@@ -191,10 +192,16 @@ class TranslationService:
 
         threading.Thread(target=run, name=f"warmup-{translator.name}", daemon=True).start()
 
-    def set_translator(self, translator: Translator) -> None:
+    def set_translator(self, translator: Translator, lines: dict[int, str] | None = None) -> None:
+        """``lines``: the captions on screen (slot -> line), to be translated again by the new one.
+        Without it, only those that have no translation yet."""
         with self._lock:
             old, self.translator = self.translator, translator
-            retry = list(self._unresolved.items())
+            self.generation += 1
+            retry = list((self._unresolved if lines is None else lines).items())
+            # what the old one still answers isn't wanted any more (it is cached under its own name)
+            self._wanted.clear()
+            self._unresolved.clear()
         if old is not translator:
             threading.Thread(target=old.close, name="close-translator", daemon=True).start()
         self._warm(translator)
@@ -215,11 +222,11 @@ class TranslationService:
             cached = self._start(tr, text, key, required=True, again=again)
         if cached is not None:
             with self._lock:
-                waiting = self._unresolved.pop(slot, None) is not None
+                waiting, generation = self._unresolved.pop(slot, None) is not None, self.generation
             if not again:
                 self._remember(text)
             if waiting:  # else the early translation that just finished has reported it
-                self.on_result(text, cached, None)
+                self.on_result(text, cached, None, generation)
             return
         # Context for the lines after this one: remembered now, not when its translation is done,
         # or a line submitted while this one is still translating would be sent without it.
@@ -284,6 +291,7 @@ class TranslationService:
         with self._lock:
             if self._inflight.get(key) is tr:
                 del self._inflight[key]
+            generation = self.generation
             wanted = not self._closed and any(k == key and s in self._unresolved for s, k in self._wanted.items())
             if err and tr is not self.translator:
                 wanted = False  # closed by a translator switch; the new one was asked instead
@@ -292,7 +300,7 @@ class TranslationService:
                     if k == key:
                         self._unresolved.pop(slot, None)
         if wanted:
-            self.on_result(text, out, err)
+            self.on_result(text, out, err, generation)
 
     def clear_cache(self) -> int:
         """Drop all cached translations (and the lines kept as context for LLM translators)."""

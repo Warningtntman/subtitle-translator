@@ -163,7 +163,7 @@ class FallingBack(Translator):
 def test_fallback_answers_are_cached_under_the_fallback_not_the_primary():
     results = []
     tr = FallingBack()
-    svc = TranslationService(tr, TranslationCache(None), lambda s, o, e: results.append(o))
+    svc = TranslationService(tr, TranslationCache(None), lambda s, o, e, g: results.append(o))
     svc.submit("你好", 0)
     deadline = time.monotonic() + 3
     while not results and time.monotonic() < deadline:

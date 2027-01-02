@@ -95,7 +95,9 @@ class Track:
     moving: bool = False
     moving_hits: int = 0
     came_in: bool = False  # .moving was concluded from _comes_in: undone if it comes to rest
-    hits: int = 1  # how many ticks this box was seen at (about) the same place
+    hits: int = 1  # how many ticks this box was seen at (about) the same place (not those right after another)
+    hit_t: float = -1e9  # when the last of them was
+    hit_x0: float = 0.0  # and where the box began then
     missed: int = 0  # consecutive OCR passes this track was not seen
 
     @property
@@ -187,8 +189,10 @@ class Tracker:
                 if row[j] > 0.5:
                     best = existing[j]
                     taken[j] = True
+            cut = b.x0 < edge and b.x1 >= edge - max(edge_margin, 0.5 * min(b.w, b.h))
             if best is None:
-                tr = Track(id=next(self._ids), rect=b.rect, first_seen=t, last_seen=t, content_since=t)
+                tr = Track(id=next(self._ids), rect=b.rect, first_seen=t, last_seen=t, content_since=t, hit_t=t,
+                           hit_x0=b.x0)
                 self.tracks[tr.id] = tr
             else:
                 # NB: content_since is driven by recognised *text* (see update()); its pixels
@@ -196,7 +200,12 @@ class Tracker:
                 tr = best
                 tr.rect = b.rect
                 tr.last_seen = t
-                tr.hits += 1
+                if t - tr.hit_t >= self.MOVED_AFTER_S:
+                    # Coming in at the edge, with more of it in view each time, it isn't at the same place.
+                    # (_comes_in needs two characters to know the line by, and has seen only one so far.)
+                    if not (cut and b.x0 < tr.hit_x0 - 0.25 * b.h):
+                        tr.hits += 1
+                    tr.hit_t, tr.hit_x0 = t, b.x0
                 tr.missed = 0
                 if tr.text is not None and b.text is None and self._unchanged(tr, b, frame):
                     b.text = tr.text
@@ -209,7 +218,7 @@ class Tracker:
                         if tr.glyph:
                             b.features["glyph"] = tr.glyph
             tr.poly = b.poly
-            if b.x0 < edge and b.x1 >= edge - max(edge_margin, 0.5 * min(b.w, b.h)):
+            if cut:
                 b.features["cut"] = 1.0
             used.add(tr.id)
             b.track_id = tr.id
@@ -250,13 +259,14 @@ class Tracker:
                         # The danmaku has moved on and something else is in its place, a caption maybe:
                         # start afresh. (More or less of the same line is still that danmaku, coming in
                         # or going out.)
-                        tr.moving, tr.came_in, tr.moving_hits, tr.vx, tr.hits = False, False, 0, 0.0, 1
+                        tr.moving, tr.came_in, tr.moving_hits, tr.vx = False, False, 0, 0.0
+                        tr.hits, tr.hit_t, tr.hit_x0 = 1, t, b.x0
                         tr.history.clear()
                         b.features["hits"] = 1.0
                 elif tr.text is None and tr.history and tr.history[-1][5]:
                     # Seen before, cut off by the edge of the video, but not read then (too much on screen).
                     # Whether it moves shows by its text, so this counts as the first look.
-                    tr.hits = 1
+                    tr.hits, tr.hit_t, tr.hit_x0 = 1, t, b.x0
                     b.features["hits"] = b.features["cut"] = 1.0
                 tr.text = b.text
                 tr.rec_score = b.rec_score
@@ -329,6 +339,10 @@ class Tracker:
 
     # ------------------------------------------------------------ internals
     MAX_MISSED = 3
+    # Long enough for danmaku to have moved half its height, and shorter than scans are apart: the second
+    # look at a box confirms it, so whether it moves has to be known by then.
+    MOVED_AFTER_S = 0.15
+    SLOW_AFTER_S = 0.3  # slow danmaku moves too little in less (under half its height)
 
     def _expire(self, t: float, seen: set[int]) -> None:
         # Expire by missed OCR passes, not wall time: on a static screen OCR only runs every
@@ -406,18 +420,20 @@ class Tracker:
                 continue
             if tr.moving:
                 continue
-            # compare with the most recent sighting at least 0.3 s back (not the first one: its width
-            # then can differ)
+            # compare with the most recent sightings at least MOVED_AFTER_S back, until one shows it has moved
+            # or is SLOW_AFTER_S back (not the first one: its width then can differ)
             t1, x1, y1, w1, k1, _, s1 = tr.history[-1]
             for t0, x0, y0, w0, k0, cut, s0 in reversed(list(tr.history)[:-1]):
-                if t1 - t0 >= 0.3:
+                if t1 - t0 >= self.MOVED_AFTER_S:
                     scrolls = self._is_scroll(x1 - x0, t1 - t0, w1, w0, tr.h, loose=k0 or k1)
                     comes_in = (not scrolls and cut and self._head_of(s0, s1)
                                 and self._comes_in(x0, w0, x1, w1, t1 - t0, tr.h))
                     if abs(y1 - y0) < 0.5 * max(tr.h, 1) and (scrolls or comes_in):
                         tr.vx, tr.moving, tr.came_in = (x1 - x0) / (t1 - t0), True, comes_in
                         self.slides.append(t)
-                    break
+                        break
+                    if t1 - t0 >= self.SLOW_AFTER_S:
+                        break
 
     def _is_scroll(self, dx: float, dt: float, w_now: float, w_before: float, h: float, loose: bool = False) -> bool:
         """Danmaku scroll right-to-left at a steady speed, and the same text keeps the same width.

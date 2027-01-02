@@ -49,13 +49,15 @@ To try it without a real video, open `scripts\fake_player.html` in a browser. It
 
 The window shows:
 
-- the status line: running or paused, what's being captured, the time per scan and how many text boxes are on screen
-- the current Chinese line and its translation, which translator produced it and how long it took ("cached" for repeats)
+- the status line: what the app is doing, the time per scan, how many texts are on the screen and what's being captured. The dot is green only while it is really scanning; amber means it is waiting, for example for a window that is closed or minimised.
+- every Chinese line on the screen with its translation, which translator produced it and how long it took ("cached" for repeats). Lines that have ended stay there, dimmed. **Copy** copies both languages.
 - buttons for pause, show all text, lock, unlock, overlay on/off and move overlay
 - dropdowns for the capture source (whole screen, a window, a dragged region), the translator and its model, and where the overlay goes
 - Settings..., a "Stay on top" checkbox, Hide to tray and Quit
 
-Closing the window hides it; the app keeps running. Click the 字 tray icon to bring it back. On Windows 11 new tray icons start out in the overflow area behind the ^ next to the clock, so drag the icon onto the taskbar if you want it in view. Messages such as "can't lock yet" appear in the window, or as a tray notification while the window is hidden.
+**Less** at the top right leaves only the captions and the main buttons, which makes the window about half as high; **More** brings the rest back. The window's size, place and form are remembered. Hold the mouse over a button to see what it does.
+
+Closing the window hides it; the app keeps running. Click the 字 tray icon to bring it back. On Windows 11 new tray icons start out in the overflow area behind the ^ next to the clock, so drag the icon onto the taskbar if you want it in view. Messages such as "can't lock yet" appear at the bottom of the window, or as a tray notification while the window is hidden or minimised. The answer to a hotkey also shows for a few seconds near the top of the screen, over a fullscreen video too. Something that stays wrong, such as a translator without its key, stays there in amber until it's dealt with.
 
 Like the overlays, the window is hidden from screen capture. You can put it over the video and the OCR still reads what's underneath. Screen sharing and recordings won't show it either.
 
@@ -68,11 +70,11 @@ The Overlay dropdown (also in the tray menu, or `overlay.position_mode` in `conf
 
 The box size in subtitle mode comes from `follow_font_scale` (English font size = original line height × this, 0.6), `padding_x` / `padding_y` (12 / 6 px inside the box) and `cover_margin` (4 px past the original line). It is never smaller than the original line, so the Chinese stays covered.
 
-**Transparent background** (checkbox next to the Overlay dropdown, tray menu, Settings, or `overlay.transparent_bg`) drops the box and draws only the text with a thicker black outline. Settings also has a background opacity slider for each mode, if you want the box see-through rather than gone. In subtitle mode a transparent background lets the Chinese show through behind the English.
+**Transparent background** (checkbox next to the Overlay dropdown, tray menu, Settings, or `overlay.transparent_bg`) drops the box and draws only the text with a thicker black outline. Settings also has a background opacity slider for each mode, if you want the box see-through rather than gone. In subtitle mode, the English then goes just above the Chinese line instead of over it (beside it, for a vertical column).
 
-Several captions can be on screen at once, for example a line at the top of the frame and a subtitle at the bottom, or two speech bubbles. Each one is translated on its own (up to `heuristics.max_captions`, default 3; set it to 1 for only the best one). On the subtitle, each gets its own box over it. At the bottom of the screen, they're stacked in the one box, top caption first.
+Several captions can be on screen at once, for example a line at the top of the frame and a subtitle at the bottom, or two speech bubbles. Each one is translated on its own (up to `heuristics.max_captions`, default 3; set it to 1 for only the best one). On the subtitle, each gets its own box over it; where two would overlap, they share the room between them or move apart a little. At the bottom of the screen, they're stacked in the one box, top caption first.
 
-In subtitle mode the overlay hides as soon as a new line appears and comes back when that line's translation is ready, so you never see the previous line's English over a new Chinese line. With a slow translator you'll briefly see the Chinese between lines. This mode needs `hide_from_capture: true`; otherwise the OCR would read the English sitting on top of the Chinese.
+In subtitle mode the overlay hides as soon as a new line appears and comes back when that line's translation is ready, so you never see the previous line's English over a new Chinese line. With a slow translator you'll briefly see the Chinese between lines. If OCR only reads the same line better, its translation stays up until the better one is ready. Where a translation failed, the box shows the Chinese with "translation failed" under it. This mode needs `hide_from_capture: true`; otherwise the OCR would read the English sitting on top of the Chinese.
 
 ## Version
 
@@ -90,9 +92,9 @@ The version shows in the control window's title bar and the tray tooltip, and `p
 | Ctrl+Alt+M | Move the overlay (drag it, press again to save) |
 | Ctrl+Alt+Q | Quit |
 
-Change them under `hotkeys:` in `config.yaml`. If another program already owns a combination, the tray tells you which one failed.
+Change them under `hotkeys:` in `config.yaml`. If one doesn't work, the control window (or the tray, without the window) says which and why: another program uses it, the key doesn't exist, or it's set twice.
 
-Right-clicking the tray icon gives the same actions as the control window. Settings... opens a dialog for monitor, OCR interval, target language, models, font size and opacity.
+Right-clicking the tray icon gives the same actions as the control window. Settings... opens a dialog for monitor, OCR interval, translator, models, target language, the two font sizes and opacity. You can leave it open while you use the rest.
 
 ## Typical workflow
 
@@ -300,7 +302,7 @@ Then set `ocr.use_directml: true`. Measure before keeping it. RapidOCR's docs sa
 python -m pytest
 ```
 
-That runs 267 tests. The logic tests cover dedupe, scoring, tracking, text memory, region locking, video-area stability, config layering, overlay placement, and the translation service (parallel requests, early translation, the Google-to-MyMemory fallback) and the local translator, including a real translation with the model when it's downloaded. The OCR tests run the real model over generated frames with a changing subtitle, scrolling danmaku and a static watermark. They check that each subtitle is emitted exactly once, that danmaku is never chosen, and that a window popping up over the page never turns half-hidden page text into a subtitle.
+That runs 381 tests. The logic tests cover dedupe, scoring, tracking, text memory, region locking, video-area stability, config layering, overlay placement, and the translation service (parallel requests, early translation, the Google-to-MyMemory fallback) and the local translator, including a real translation with the model when it's downloaded. The OCR tests run the real model over generated frames with a changing subtitle, scrolling danmaku and a static watermark. They check that each subtitle is emitted exactly once, that danmaku is never chosen, and that a window popping up over the page never turns half-hidden page text into a subtitle.
 
 ## Layout
 

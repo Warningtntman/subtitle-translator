@@ -10,6 +10,16 @@ from .local import LocalLLMTranslator, find_models, model_label
 
 BACKENDS = ["google", "mymemory", "local", "deepl", "claude", "deepseek", "none"]
 
+BACKEND_LABELS = {
+    "google": "Google (free)",
+    "mymemory": "MyMemory (free)",
+    "local": "Local (offline)",
+    "deepl": "DeepL",
+    "claude": "Claude",
+    "deepseek": "DeepSeek",
+    "none": "None (show Chinese)",
+}
+
 
 def create_translator(cfg: TranslateCfg) -> Translator:
     # Each translator gets its own copy of its settings. A line can still be on its way when another
@@ -32,5 +42,5 @@ def create_translator(cfg: TranslateCfg) -> Translator:
     raise ValueError(f"unknown translator backend {cfg.backend!r} (choose from {BACKENDS})")
 
 
-__all__ = ["BACKENDS", "CLAUDE_MODELS", "DEEPSEEK_MODELS", "create_translator", "find_models", "model_label", "Translator",
+__all__ = ["BACKENDS", "BACKEND_LABELS", "CLAUDE_MODELS", "DEEPSEEK_MODELS", "create_translator", "find_models", "model_label", "Translator",
            "TranslationCache", "TranslationError", "TranslationService", "NoopTranslator", "LocalLLMTranslator"]
