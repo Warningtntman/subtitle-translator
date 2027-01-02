@@ -2,6 +2,48 @@
 
 The version is in `subtrans/version.py` and shows in the control window's title bar, the tray tooltip and the first line the app writes to `subtrans.log`. `python run.py --version` prints it. When a newer version has been saved to disk while the app is running, the control window says so: restart the app to use it.
 
+## 1.11.0 - 2027-01-01
+
+Fixes from a review of the user interface, and three scanning faults at OCR intervals under 0.35 s. The scanning numbers come from simulated videos, as in 1.10.0.
+
+Short OCR intervals:
+
+- **An interval of 0.1 to 0.3 s now finds as many subtitles as 0.4 s**: danmaku was recognised by how far it moves between two scans, and the video area by how much of the picture changes between two; with the scans close together both were too little. At 0.1 s, danmaku was shown as subtitles and the video area was lost. Without danmaku, 7.4% of the captions are missed at 0.1 s instead of 13.3% (7.4% at 0.4 s, as before). In a small window, where the scans really are 0.11 s apart, it is 7.9% instead of 32.1%. With danmaku, 104 wrong lines are shown at 0.1 s instead of 431 (112 at 0.4 s, as before). At 0.4 s, videos without danmaku give exactly the same captions as 1.10.0; with heavy danmaku, slightly fewer wrong lines are shown.
+- **Danmaku just coming in at the right edge is no longer shown by its first characters** ("这个", "前方高"): with scans 0.1 s apart, the second look confirmed it as a caption although it had moved on. In a test video played to the real app at 0.1 s, 1.10.0 showed 20 wrong pieces; this version showed none in one run and one in another.
+
+Control window:
+
+- **The mouse wheel no longer changes settings**: turned over a dropdown, it switched the translator, the model or the capture source at once. The arrow keys on a closed dropdown open its list instead of stepping through it.
+- **The dot is green only while it is really scanning**. It stayed green, with "Running" and old figures, while the captured window was closed or minimised, while scans failed and while the OCR models were loading. The status line now says which of these it is, and the tray tooltip says the same.
+- **The caption panel shows every caption on screen**, each with its own translation, its error, or "translating...". Captions that have ended stay readable but dimmed. Before, "translating..." could stay for good, and with two captions a failed one hid the good one or the other way round. Long captions get smaller, then scroll, and no longer make the window taller for good.
+- **A translator that can't work says why until you change it**: "ANTHROPIC_API_KEY not set" was replaced at once by "Translator: claude".
+- **Less** makes the window about half as high: the captions and the main buttons. Size and form are remembered.
+- **Copy** puts the Chinese and its translation on the clipboard. (Selected text was deselected by the next caption.)
+- "Show all text" is suggested when nothing has been found for 30 s.
+- Every button has a tooltip that says what it does, and the fields have Alt letters. Colours are readable in the light and the dark theme.
+
+Overlay:
+
+- **Hotkeys answer on the screen**: "Paused (Ctrl+Alt+P resumes)" shows for a moment near the top of the screen, so you see it with a fullscreen video too. Switching the overlay off says so as well.
+- **Two captions close together no longer cover each other's translation**: captions side by side share the room between them, others move up or down by as much as is needed. Very long translations stay on the screen.
+- **With a transparent background, the English goes above the Chinese line** instead of white on white over it (beside it, for a vertical column), and never over another caption's Chinese. A vertical caption gets a box about its own size, no longer one about ten times as large.
+- **A better reading of the same line no longer makes the translation flicker**: it stays up until the better one is translated, 4 s at most. After switching the translator, model or language, the captions on screen are translated again.
+- Where a translation failed, the overlay says "translation failed" under the Chinese. Long translations are split into lines of similar length, without one word left over. The overlay can't be dropped partly off the screen, where it jumped back to its old place.
+
+Settings, tray menu and capture source:
+
+- **Both font sizes can be set**: "Overlay font size" did nothing with the overlay on the subtitle, which has its own size.
+- **Settings no longer blocks the rest of the app.** The region picker, opened from the tray meanwhile, didn't react. OK saves only what you changed there, so it doesn't undo what was changed elsewhere, and it can be open only once.
+- Settings has names for translators and languages, a list of the local models and a percentage beside the sliders. Fields that the chosen translator doesn't use are greyed out, and the reason why a translator isn't available is no longer cut off. An empty model name isn't saved.
+- **Picking the capture source that is already in use keeps the lock**, and another one says "(unlocked)" if it was locked. A cancelled picker no longer leaves the wrong entry ticked.
+- While the overlay is being moved, the tray menu says "Save overlay position", and Quit saves the new place.
+- A hotkey that doesn't work is named by its keys, with the reason: used by another program, a key that doesn't exist, or the same keys set twice.
+
+Show all text:
+
+- The boxes go when scanning is paused or the window is gone, and a line says what it is waiting for. They stayed on the screen, over whatever was there by then.
+- Labels stay on the screen and start with the score, which was cut off at the right edge.
+
 ## 1.10.0 - 2026-12-25
 
 Fixes and speed-ups from a second review of the whole program. The numbers come from generated screens and simulated danmaku, not from a new recording. Over 200 random simulated videos with 12 kinds of captions, 316 of 3189 captions were missed instead of 623, and 989 wrong lines were shown instead of 3552. In 60 fullscreen videos made of still pictures, 167 of 1646 were missed instead of 360.

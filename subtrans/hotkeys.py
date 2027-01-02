@@ -48,12 +48,30 @@ def parse_hotkey(spec: str) -> tuple[int, int]:
     return mods, vk
 
 
+def key_name(spec: str) -> str:
+    """'ctrl+alt+p' -> 'Ctrl+Alt+P', for messages and tooltips."""
+    return "+".join(p.strip().capitalize() for p in spec.split("+") if p.strip())
+
+
+ACTIONS = {"toggle_run": "pause", "toggle_debug": "show all text", "lock_region": "lock", "unlock_region": "unlock",
+           "toggle_overlay": "overlay", "move_overlay": "move overlay", "quit": "quit"}
+
+
+def failed_text(failed: list[tuple[str, str, str]]) -> str:
+    """HotkeyThread.failed in words for the user, or ""."""
+    if not failed:
+        return ""
+    return "Hotkeys that don't work: " + "; ".join(
+        f"{key_name(spec) or 'none'} ({ACTIONS.get(name, name)}): {why}" for name, spec, why in failed
+    ) + ". You can choose other keys in config.yaml."
+
+
 class HotkeyThread(threading.Thread):
     def __init__(self, bindings: dict[str, str], callback: Callable[[str], None]) -> None:
         super().__init__(name="hotkeys", daemon=True)
         self.bindings = bindings
         self.callback = callback
-        self.failed: list[str] = []
+        self.failed: list[tuple[str, str, str]] = []  # (action, keys, why) of each that won't work
         self._tid: int | None = None
         self._ready = threading.Event()
 
@@ -64,18 +82,24 @@ class HotkeyThread(threading.Thread):
         u = win32.user32
         self._tid = win32.kernel32.GetCurrentThreadId()
         names: dict[int, str] = {}
+        taken: dict[tuple[int, int], str] = {}  # by another of our own
         for i, (name, spec) in enumerate(self.bindings.items(), start=1):
             try:
                 mods, vk = parse_hotkey(spec)
             except ValueError as e:
                 log.warning("hotkey %s: %s", name, e)
-                self.failed.append(name)
+                self.failed.append((name, spec, str(e).removesuffix(f" in {spec!r}")))
                 continue
+            if (mods, vk) in taken:
+                log.warning("hotkey %s (%s) is also set for %s", name, spec, taken[mods, vk])
+                self.failed.append((name, spec, f"also set for {ACTIONS.get(taken[mods, vk], taken[mods, vk])}"))
+                continue
+            taken[mods, vk] = name
             if u.RegisterHotKey(None, i, mods | MOD_NOREPEAT, vk):
                 names[i] = name
             else:
                 log.warning("hotkey %s (%s) is already used by another program", name, spec)
-                self.failed.append(name)
+                self.failed.append((name, spec, "used by another program"))
         self._ready.set()
         msg = wintypes.MSG()
         try:

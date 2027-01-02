@@ -33,7 +33,7 @@ def make_service(tr):
     results: list[tuple[str, str, str | None, float]] = []
     done = threading.Event()
 
-    def cb(src, out, err):
+    def cb(src, out, err, generation):
         results.append((src, out, err, time.monotonic()))
         done.set()
 
@@ -382,7 +382,7 @@ def test_settings_dialog_status_wraps_long_paths():
     app = QApplication.instance() or QApplication([])  # noqa: F841
     dlg = SettingsDialog(load_config(use_state=False), ["1: 1920x1080"], None)
     assert dlg.backend_status.wordWrap()
-    dlg.backend.setCurrentText("local")
+    dlg.backend.setCurrentIndex(dlg.backend.findData("local"))
     dlg.cfg.translate.local.server_exe = "no\\such\\folder/llama-server.exe"
     dlg._update_status("local")
     text = dlg.backend_status.text()

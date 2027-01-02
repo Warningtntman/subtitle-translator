@@ -17,6 +17,8 @@ log = logging.getLogger(__name__)
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) subtitle-translator"
 _local = threading.local()
 
+NO_KEY = "{0} not set. Set it as an environment variable, then restart the app"
+
 
 def http_session(local: bool = False):
     """One kept-alive requests.Session per thread. Reusing the connection skips a TCP + TLS
@@ -150,7 +152,7 @@ class DeepLTranslator(Translator):
         return f"deepl:{self.target}"
 
     def available(self) -> tuple[bool, str]:
-        return (True, "") if os.environ.get("DEEPL_AUTH_KEY") else (False, "DEEPL_AUTH_KEY not set")
+        return (True, "") if os.environ.get("DEEPL_AUTH_KEY") else (False, NO_KEY.format("DEEPL_AUTH_KEY"))
 
     def translate(self, text: str, context: list[str]) -> str:
         import deepl
@@ -187,7 +189,7 @@ class ClaudeTranslator(Translator):
             return True, ""
         if (Path.home() / ".config" / "anthropic").exists():
             return True, "using `ant auth login` profile"
-        return False, "ANTHROPIC_API_KEY not set"
+        return False, NO_KEY.format("ANTHROPIC_API_KEY")
 
     def translate(self, text: str, context: list[str]) -> str:
         import anthropic
@@ -233,7 +235,7 @@ class DeepSeekTranslator(Translator):
         return f"deepseek:{self.cfg.model}:{self.lang}"
 
     def available(self) -> tuple[bool, str]:
-        return (True, "") if os.environ.get("DEEPSEEK_API_KEY") else (False, "DEEPSEEK_API_KEY not set")
+        return (True, "") if os.environ.get("DEEPSEEK_API_KEY") else (False, NO_KEY.format("DEEPSEEK_API_KEY"))
 
     def translate(self, text: str, context: list[str]) -> str:
         from openai import OpenAI
